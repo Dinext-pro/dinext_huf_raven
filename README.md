@@ -2,7 +2,7 @@
 
 <!-- dinext-presentation:start -->
 <p align="center">
-  <a href="https://dinext.ru"><img src="docs/assets/readme/dinext-logo.png" alt="Dinext" width="128"></a>
+  <a href="https://dinext.pro"><img src="docs/assets/readme/dinext-logo.png" alt="Dinext" width="128"></a>
 </p>
 <h1 align="center">Dinext Huf Raven</h1>
 
@@ -16,7 +16,7 @@
 <p align="center"><sub>The existing Dinext chat interface with fictional demo participants. The AI integration described here is still planned.</sub></p>
 
 <p align="center">
-  <a href="https://dinext.ru">Website</a> · <a href="https://docs.dinext.ru">Documentation</a>
+  <a href="https://dinext.pro">Website</a> · <a href="https://docs.dinext.ru">Documentation</a>
 </p>
 <!-- dinext-presentation:end -->
 
