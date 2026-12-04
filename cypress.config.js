@@ -112,7 +112,26 @@ module.exports = {
                 return closing;
             };
             on("before:spec", closeFixture);
-            on("after:run", closeFixture);
+            const expectedTests = new Map([
+                ["raven_assistant.js", 5],
+                ["raven_corporate.js", corporate ? (config.env.ravenErpCase ? 1 : 4) : 0],
+                ["raven_dictation.js", corporate && !config.env.corporateChatOnly ? 1 : 0],
+            ]);
+            let requiredSpecs = new Map();
+            on("before:run", ({ specs = [] }) => {
+                requiredSpecs = new Map(specs.map(({ name }) => [name, expectedTests.get(name)])
+                    .filter(([, expected]) => expected > 0));
+            });
+            on("after:run", async (results) => {
+                await closeFixture();
+                const completed = new Map(results?.runs?.map(({ spec, stats }) => [spec.name, stats]));
+                for (const [name, expected] of requiredSpecs) {
+                    const stats = completed.get(name);
+                    if (stats?.tests !== expected || stats.passes !== expected || stats.pending || stats.skipped) {
+                        throw new Error(`Raven acceptance required ${expected} passing tests in ${name}; got ${stats?.passes ?? 0}.`);
+                    }
+                }
+            });
             return config;
         },
     },

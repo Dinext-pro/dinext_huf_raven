@@ -147,10 +147,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
                     revealCard(event).find(confirm).should("not.exist");
                     cy.call(endpoint + "decide_message_action", { ...payload, decision: "reject" })
                         .its("status").should("eq", finalStatus);
-                    cy.task("assistantRaceTaskDescription").then((actual) => {
-                        if (finalStatus === "Applied") expect(actual).to.include(description);
-                        else expect(actual).to.equal("");
-                    });
+                    cy.task("assistantRaceTaskSubject")
+                        .should("eq", finalStatus === "Applied" ? subject : initialSubject);
                 });
             });
         });
