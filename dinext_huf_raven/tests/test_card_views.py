@@ -13,9 +13,7 @@ class TestCardViews(unittest.TestCase):
                                  reply_message="receipt", delivery_mode="Card", response="CONFIDENTIAL",
                                  source_parts="[]", access_checks="{}", huf_conversation=None)
         self.patch(frappe, "flags", frappe._dict())
-        flags = patch.object(frappe.local, "flags", frappe._dict(in_test=False), create=True)
-        flags.start()
-        self.addCleanup(flags.stop)
+        self.patch(frappe, "local", frappe._dict(flags=frappe._dict(in_test=False)))
         self.patch(frappe, "session", frappe._dict(user="reader"))
         self.patch(cards, "bound_event", return_value=self.event)
         self.source = self.patch(cards, "_can_read_source")

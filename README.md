@@ -30,7 +30,7 @@ Mention the bot in a channel or send it a direct message. Use Raven **Reply** on
 
 ERP results and files appear in a card. Opening the card or downloading a file checks the reader’s current permissions. Search, quotes and notifications contain only the card title. The requester selects **Confirm** or **Decline** on a proposal. Before applying it, the worker checks the requester’s permissions and the document version. Earlier proposals with DM commands remain valid in their original DM until expiry.
 
-The microphone adds a transcript to the original draft, preserving typed text and mentions. Edit it before pressing **Send**. Enable dictation in **Dinext AI Settings** and select the speech model on the Huf agent. An optional **Dictation Agent** can supply a different model. Text chat remains available during a speech-provider outage.
+The microphone adds a transcript to the original draft, preserving typed text and mentions. Edit it before pressing **Send**. Enable dictation in **Dinext AI Settings** and select the speech model on the Huf agent. An optional **Dictation Agent** can supply a different model. Raven passes the language from the employee Frappe profile to the speech model. Select Russian for Russian dictation. Text chat remains available during a speech-provider outage.
 
 ## Install on Frappe 15
 
