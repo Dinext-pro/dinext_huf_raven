@@ -30,7 +30,7 @@ function fixtureProcess(bench) {
     ended.catch(() => {});
     return {
         request(message) {
-            if (child.exitCode !== null) return Promise.reject(new Error("Local QA fixture is no longer running."));
+            if (child.exitCode !== null || child.signalCode !== null) return Promise.reject(new Error("Local QA fixture is no longer running."));
             return new Promise((resolve, reject) => {
                 pending.push({ resolve, reject });
                 child.stdin.write(JSON.stringify(message) + "\n");
@@ -57,9 +57,16 @@ module.exports = {
         specPattern: "cypress/integration/**/*.js",
         setupNodeEvents(on, config) {
             const base = new URL(config.baseUrl || "http://localhost:8000");
-            if (!["localhost", "127.0.0.1"].includes(base.hostname)) {
-                throw new Error("The assistant acceptance suite requires the localhost site.");
+            if (base.origin !== "http://localhost:8000") {
+                throw new Error("The assistant acceptance suite requires http://localhost:8000.");
             }
+            const corporate = process.env.DINEXT_RAVEN_CORPORATE === "1";
+            config.baseUrl = base.origin;
+            config.env = {
+                ...config.env,
+                corporate,
+                corporateChatOnly: corporate && process.env.DINEXT_RAVEN_CORPORATE_CHAT_ONLY === "1",
+            };
             let fixture;
             const bench = process.env.DINEXT_AI_BENCH || path.resolve(__dirname, "../..");
             on("task", {
@@ -78,6 +85,18 @@ module.exports = {
                 },
                 assistantReceipt(request) {
                     return fixture.request({ ...request, command: "receipt" });
+                },
+                assistantActionStatus(action) {
+                    return fixture.request({ command: "actionStatus", action });
+                },
+                assistantTaskSubject() {
+                    return fixture.request({ command: "taskSubject" });
+                },
+                assistantRaceTaskDescription() {
+                    return fixture.request({ command: "raceTaskDescription" });
+                },
+                assistantDeleteTaskExists() {
+                    return fixture.request({ command: "deleteTaskExists" });
                 },
             });
             on("after:run", () => fixture ? fixture.close() : undefined);

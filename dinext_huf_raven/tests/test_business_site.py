@@ -1,11 +1,11 @@
-"""Run native tools through Huf's dispatcher and real Raven DM commands on localhost."""
+"""Run native tools through Huf's dispatcher and Raven card decisions and legacy DM commands on localhost."""
 
 import json
 from unittest.mock import patch
 
 import frappe
 
-from dinext_huf_raven import actions, bridge, business
+from dinext_huf_raven import actions, bridge, business, delivery
 from dinext_huf_raven.tests import acceptance
 
 
@@ -47,20 +47,38 @@ def exercise(state):
         frappe.db.commit()
 
     def decide(action, command):
+        from raven.api.conversation_extensions import decide_message_action
+
+        message = frappe.db.get_value(acceptance.EVENT, action.source_event, "reply_message")
+        with bridge.employee_context(alice), patch.object(actions, "_publish_decision"):
+            result = decide_message_action(message, action.name, command)
+            frappe.db.commit()
+        if result["status"] == "Queued":
+            actions.apply_decision(action.name)
+            result = {"status": action.reload().status}
+        return result
+
+    def legacy_decide(action, command):
         return acceptance._complete(acceptance._send(state, alice, state.dms[0], command + " " + action.name))
 
     with patch.object(bridge, "_queue"):
         try:
             offer = _offer(state, {"operation": "create", "doctype": "ToDo", "values": {"description": label}})
             assert not frappe.db.exists("ToDo", {"owner": alice, "description": label})
+            original = frappe.get_doc(acceptance.EVENT, offer.source_event)
+            assert original.delivery_mode == "Card"
+            frappe.db.set_value(acceptance.EVENT, original.name, "delivery_mode", "Text")
+            frappe.db.set_value("Raven Message", original.reply_message, "content",
+                                delivery.response_html(original.response, []))
+            frappe.db.commit()
             other = acceptance._event(acceptance._send(state, bob, state.dms[1], "confirm " + offer.name))
             bridge.process_event(other.name)
             assert other.reload().status == "Denied" and offer.reload().status == "Pending"
-            decide(offer, "confirm")
+            legacy_decide(offer, "confirm")
             assert offer.reload().status == "Applied", (offer.status, offer.result_json)
             name = json.loads(offer.result_json)["name"]
             assert frappe.db.get_value("ToDo", name, "owner") == alice
-            decide(offer, "confirm")
+            legacy_decide(offer, "confirm")
             assert frappe.db.count("ToDo", {"owner": alice, "description": label}) == 1
             with bridge.employee_context(bob):
                 try:
@@ -84,6 +102,9 @@ def exercise(state):
                                    "values": {"description": label + " confirmed"}})
             decide(update, "confirm")
             assert update.reload().status == "Applied"
+            modified = frappe.db.get_value("ToDo", name, "modified")
+            assert decide(update, "confirm")["status"] == "Applied"
+            assert frappe.db.get_value("ToDo", name, "modified") == modified
             assert frappe.db.get_value("ToDo", name, "description") == label + " confirmed"
             with bridge.employee_context(alice):
                 may_delete = frappe.has_permission("ToDo", "delete", doc=frappe.get_doc("ToDo", name))
@@ -97,6 +118,6 @@ def exercise(state):
         finally:
             acceptance._delete_where("ToDo", owner=alice, description=["like", label + "%"])
             frappe.db.commit()
-    return {"native_huf_dispatch": True, "proposal_in_dm": True, "wrong_employee_denied": True,
+    return {"native_huf_dispatch": True, "legacy_dm_proposal": True, "card_decision": True, "wrong_employee_denied": True,
             "confirmed_create_and_update": True, "delete_matches_site_permission": True,
             "duplicate": True, "declined": True, "stale": True}

@@ -1,0 +1,167 @@
+"""Permission-scoped live acceptance in the existing localhost QA project."""
+
+import json
+import os
+import re
+import secrets
+import time
+from contextlib import contextmanager
+from tempfile import NamedTemporaryFile
+
+import frappe
+
+from dinext_huf_raven import bridge
+from dinext_huf_raven.tests import acceptance
+
+
+PROJECT = "QA-AI-FA85F4EA"
+TASK = "TASK-2026-00453"
+WORKSPACE = "Dinext AI QA FA85F4EA"
+CHANNEL = "dinext-ai-qa-fa85f4ea-assistant-check"
+
+
+@contextmanager
+def fixture(model=None):
+    with acceptance._fixture_lock() as path:
+        acceptance._restore_snapshot(path)
+        snapshot = path.with_name("dinext-raven-corporate-acceptance.json")
+        if snapshot.exists():
+            _recover(snapshot)
+        settings = frappe.get_single(acceptance.SETTINGS)
+        agent = frappe.get_doc("Agent", settings.agent)
+        bot = frappe.get_doc("Raven Bot", settings.raven_bot)
+        task = frappe.get_doc("Task", TASK)
+        if (
+            not settings.enabled or agent.provider.lower() == acceptance.PROVIDER
+            or (model and agent.model != model)
+            or task.project != PROJECT
+            or frappe.db.get_value("Raven Channel", CHANNEL, ["workspace", "type"]) != (WORKSPACE, "Private")
+            or not frappe.db.exists("Raven Channel Member", {"channel_id": CHANNEL, "user_id": bot.raven_user})
+        ):
+            raise RuntimeError("The configured corporate assistant and localhost QA project are required.")
+        tag = secrets.token_hex(10)
+        state = frappe._dict(
+            users=[f"ai-qa-{tag}-{i}@example.invalid" for i in (1, 2)],
+            tag=tag, workspace=WORKSPACE, channel=CHANNEL, task=TASK, subject=task.subject,
+            proposed_subject=f"Browser acceptance {tag}", bot=bot.name, agent=agent.name,
+            password=secrets.token_urlsafe(30), corporate=True,
+        )
+        _snapshot(snapshot, state)
+        try:
+            acceptance._create_users(state)
+            for user in state.users:
+                acceptance._insert("Raven Workspace Member", workspace=WORKSPACE, user=user)
+                acceptance._member(CHANNEL, user)
+                _grant_agent(agent, user)
+            frappe.share.add("Task", TASK, user=state.users[0], read=1, write=1, notify=0)
+            alice = state.users[0]
+            acceptance._insert("User Permission", user=alice, allow="Project", for_value=PROJECT)
+            frappe.get_doc("User", alice).add_roles("Dinext_User")
+            frappe.clear_cache(user=alice)
+            with bridge.employee_context(alice):
+                disposable = acceptance._insert("Task", project=PROJECT, subject=f"Delete acceptance {tag}")
+            state.delete_task = disposable.name
+            _snapshot(snapshot, state)
+            acceptance._create_dms(state)
+            with bridge.employee_context(alice):
+                assert frappe.has_permission("Task", "write", TASK)
+            with bridge.employee_context(state.users[1]):
+                assert not frappe.has_permission("Task", "read", TASK)
+            frappe.db.commit()
+            yield state
+        finally:
+            _recover(snapshot)
+
+
+def _snapshot(path, state):
+    fields = ("tag", "agent", "subject", "delete_task")
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as scratch:
+        json.dump({key: state.get(key) for key in fields}, scratch)
+        scratch.flush()
+        os.fsync(scratch.fileno())
+    os.replace(scratch.name, path)
+
+
+def _recover(path):
+    snapshot = frappe._dict(json.loads(path.read_text()))
+    if not re.fullmatch(r"[0-9a-f]{20}", snapshot.tag):
+        raise RuntimeError("Invalid local corporate acceptance snapshot.")
+    state = frappe._dict(
+        **snapshot, users=[f"ai-qa-{snapshot.tag}-{i}@example.invalid" for i in (1, 2)],
+        workspace=WORKSPACE, channel=CHANNEL, task=TASK,
+        proposed_subject=f"Browser acceptance {snapshot.tag}",
+    )
+    frappe.db.rollback()
+    try:
+        _restore_task(state)
+    finally:
+        frappe.db.rollback()
+        _retry_cleanup(state)
+    path.unlink()
+
+
+def _retry_cleanup(state):
+    for retry in range(3):
+        try:
+            _cleanup(state)
+            return
+        except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+            frappe.db.rollback()
+            if retry == 2:
+                raise
+            time.sleep(0.5)
+
+
+def _grant_agent(agent, user):
+    from huf.ai.agent_access import check_agent_access
+
+    if check_agent_access(agent, user):
+        return
+    # Scoped child rows preserve the live model, tool list, other users and
+    # agent roles. Avoid saving an entire shared Agent document.
+    grant = agent.append("allowed_users", {"user": user})
+    grant.db_insert()
+    frappe.clear_document_cache("Agent", agent.name)
+    assert check_agent_access(frappe.get_doc("Agent", agent.name), user)
+
+
+def _restore_task(state):
+    if frappe.db.get_value("Task", state.task, "subject") != state.proposed_subject:
+        return
+    task = frappe.get_doc("Task", state.task, for_update=True)
+    if task.subject == state.proposed_subject:
+        task.subject = state.subject
+        task.save()
+    frappe.db.commit()
+
+
+def _cleanup(state):
+    for user in state.users:
+        if frappe.db.exists("User", user):
+            frappe.db.set_value("User", user, "enabled", 0)
+        acceptance._delete_where("User Permission", user=user, allow="Project", for_value=PROJECT)
+        acceptance._delete_where("Raven Workspace Member", workspace=state.workspace, user=user)
+        acceptance._delete_where("Raven Channel Member", channel_id=state.channel, user_id=user)
+        acceptance._delete_where("DocShare", share_doctype="Task", share_name=state.task, user=user)
+        grant = frappe.get_meta("Agent").get_field("allowed_users").options
+        acceptance._delete_where(grant, parent=state.agent, parenttype="Agent", parentfield="allowed_users", user=user)
+    frappe.clear_document_cache("Agent", state.agent)
+    frappe.db.commit()
+    if state.get("delete_task") and frappe.db.exists("Task", {
+        "name": state.delete_task, "project": PROJECT, "owner": state.users[0],
+        "subject": f"Delete acceptance {state.tag}",
+    }):
+        acceptance._delete("Task", state.delete_task)
+    owner_filter = ["in", state.users]
+    authored = frappe.get_all("Raven Message", filters={"channel_id": state.channel, "owner": owner_filter}, pluck="name")
+    receipts = frappe.get_all(acceptance.EVENT, filters={"agent": state.agent, "requester_user": owner_filter},
+                              pluck="reply_message")
+    thread_roots = [name for name in authored + receipts if name]
+    if thread_roots:
+        acceptance._delete_where("Raven Channel", workspace=state.workspace, is_thread=1, name=["in", thread_roots])
+    acceptance._delete_event_data(state, {"requester_user": owner_filter})
+    acceptance._delete_where("Raven Message", channel_id=state.channel, owner=owner_filter)
+    frappe.db.commit()
+    for user in state.users:
+        acceptance._delete_users(frappe._dict(users=[user]))
+        frappe.db.commit()
