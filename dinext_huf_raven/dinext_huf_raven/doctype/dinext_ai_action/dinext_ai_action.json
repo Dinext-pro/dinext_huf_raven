@@ -20,7 +20,8 @@
   "expires_at",
   "status",
   "result_json",
-  "decision_event"
+  "decision_event",
+  "decision_message"
  ],
  "fields": [
   {
@@ -88,7 +89,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Pending\nApplying\nApplied\nRejected\nExpired\nStale\nFailed\nUncertain",
+   "options": "Pending\nQueued\nApplying\nApplied\nRejected\nExpired\nStale\nFailed\nUncertain",
    "reqd": 1
   },
   {
@@ -100,6 +101,11 @@
    "fieldname": "decision_event",
    "fieldtype": "Data",
    "label": "Decision Event"
+  },
+  {
+   "fieldname": "decision_message",
+   "fieldtype": "Data",
+   "label": "Decision Message"
   }
  ],
  "grid_page_length": 50,

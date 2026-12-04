@@ -1,10 +1,11 @@
 import json
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
 
 import frappe
+from redis.exceptions import RedisError
 
 from dinext_huf_raven import actions, bridge, business, business_fields as fields, business_reports as reports
 
@@ -124,6 +125,7 @@ class TestBusiness(unittest.TestCase):
         self.action.payload_hash = actions._digest(self.action)
         self.db = Mock()
         self.db.exists.return_value = True
+
         self.patches.enter_context(patch.object(frappe, "db", self.db))
         self.patches.enter_context(patch.object(frappe, "get_doc",
             side_effect=lambda dt, *args, **kwargs: self.action if dt == actions.ACTION else self.original))
@@ -157,6 +159,137 @@ class TestBusiness(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             actions.handle_command(self.command, "confirm " + key)
         self.execute.assert_not_called()
+
+    def test_new_card_cannot_be_confirmed_by_pasting_its_id_in_another_dm(self):
+        key = self.decision_fixture()
+        self.original.delivery_mode = "Card"
+        with self.assertRaises(frappe.PermissionError):
+            actions.handle_command(self.command, "confirm " + key)
+        self.execute.assert_not_called()
+
+    def button_fixture(self):
+        from dinext_huf_raven import cards
+
+        key = self.decision_fixture()
+        self.original.delivery_mode = "Card"
+        self.bound_event = self.patches.enter_context(patch.object(cards, "bound_event", return_value=self.original))
+        self.context = self.patches.enter_context(patch.object(cards, "require_decision_context"))
+        self.employee = self.patches.enter_context(patch.object(bridge, "employee_context",
+                                                                 side_effect=lambda user: nullcontext()))
+        self.enqueue = self.patches.enter_context(patch.object(actions, "_enqueue_decision"))
+        return key
+
+    def test_button_confirm_wins_and_worker_applies_once(self):
+        key = self.button_fixture()
+        self.assertEqual(actions.decide("reply", key, "confirm")["status"], "Queued")
+        self.assertEqual(actions.decide("reply", key, "reject")["status"], "Queued")
+        self.enqueue.assert_called_once_with(key)
+        self.execute.assert_not_called()
+        self.db.commit.assert_not_called()
+        actions.apply_decision(key)
+        self.assertEqual(self.action.status, "Applied")
+        actions.apply_decision(key)
+        self.execute.assert_called_once()
+        self.employee.assert_called_once_with(self.user)
+        self.assertEqual(actions.decide("reply", key, "confirm")["status"], "Applied")
+        self.action.requester_user = "other@example.test"
+        with self.assertRaises(frappe.PermissionError):
+            actions.decide("reply", key, "confirm")
+
+    def test_button_reject_wins_without_scheduling(self):
+        key = self.button_fixture()
+        self.assertEqual(actions.decide("reply", key, "reject")["status"], "Rejected")
+        self.assertEqual(actions.decide("reply", key, "confirm")["status"], "Rejected")
+        actions.apply_decision(key)
+        self.enqueue.assert_not_called()
+        self.execute.assert_not_called()
+
+    def test_worker_rechecks_revoked_context_and_original_message(self):
+        for revoke in ("context", "receipt"):
+            with self.subTest(revoke=revoke):
+                if revoke == "context":
+                    key = self.button_fixture()
+                else:
+                    self.action.status = "Pending"
+                    self.context.side_effect = None
+                actions.decide("reply", key, "confirm")
+                if revoke == "context":
+                    self.context.side_effect = frappe.PermissionError
+                else:
+                    self.bound_event.return_value = None
+                actions.apply_decision(key)
+                self.assertEqual(self.action.status, "Failed")
+        self.execute.assert_not_called()
+
+    def test_worker_claim_failure_before_commit_leaves_confirmation_recoverable(self):
+        key = self.button_fixture()
+        actions.decide("reply", key, "confirm")
+
+        def fail_commit():
+            self.action.status = "Queued"  # Simulate rollback to the last committed state.
+            raise RuntimeError("claim commit failed")
+
+        self.db.commit.side_effect = fail_commit
+        with self.assertRaises(RuntimeError):
+            actions.apply_decision(key)
+        self.execute.assert_not_called()
+        self.db.commit.side_effect = None
+        actions.apply_decision(key)
+        self.assertEqual(self.action.status, "Applied")
+        self.execute.assert_called_once()
+
+    def test_worker_commit_callback_failure_does_not_reapply_committed_change(self):
+        key = self.button_fixture()
+        actions.decide("reply", key, "confirm")
+        self.db.commit.side_effect = [None, RuntimeError("callback failed after commit")]
+        with self.assertRaises(RuntimeError):
+            actions.apply_decision(key)
+        self.assertEqual(self.action.status, "Applied")
+        actions.apply_decision(key)
+        self.execute.assert_called_once()
+
+    def test_queue_publish_runs_after_commit_and_broker_failure_is_recoverable(self):
+        key = self.decision_fixture(status="Queued")
+        with patch.object(frappe, "enqueue", side_effect=RedisError), patch.object(frappe, "logger") as logger:
+            actions._enqueue_decision(key)
+            frappe.enqueue.assert_not_called()
+            callback, = self.db.after_commit.add.call_args.args
+            callback()
+            frappe.enqueue.assert_called_once_with(actions.DECISION_JOB, action_id=key, queue="default", timeout=300,
+                                                   job_id=f"{actions.DECISION_JOB}-{key}", deduplicate=True)
+            logger.return_value.warning.assert_called_once()
+        self.assertEqual(self.action.status, "Queued")
+
+    def test_recovery_requeues_queued_and_marks_interrupted_claim_uncertain(self):
+        key = self.button_fixture()
+        actions.decide("reply", key, "confirm")
+        self.enqueue.reset_mock()
+        with patch.object(frappe, "get_all", side_effect=[[key], []]):
+            actions.recover_decisions()
+        self.enqueue.assert_called_once_with(key)
+        self.action.status = "Applying"
+        self.action.modified = self.date - timedelta(hours=1)
+        actions.apply_decision(key)
+        with patch.object(frappe, "get_all", side_effect=[[], [key]]):
+            actions.recover_decisions()
+        self.assertEqual(self.action.status, "Uncertain")
+        actions.apply_decision(key)
+        self.execute.assert_not_called()
+
+    def test_record_projection_never_gains_a_field_when_permissions_change(self):
+        self.assertTrue(callable(getattr(business, "record_sources", None)), "Missing record provenance")
+        from dinext_huf_raven import cards
+        params = {"doctype": "Task", "name": "A"}
+        data = {"doctype": "Task", "document": {"name": "A", "subject": "Visible", "description": "Private"}}
+        sources = business.record_sources("get_document", params, data)
+        doc = frappe._dict(name="A", subject="Visible", description="Private", unexpected="Later")
+        with patch.object(cards, "checked_doc", return_value=doc), \
+             patch.object(cards, "visible_fields", return_value={"subject": frappe._dict(fieldtype="Data"),
+                                                                  "unexpected": frappe._dict(fieldtype="Data")}):
+            records = cards.project_records(sources)
+            self.assertEqual(records, [{"doctype": "Task", "fields": {"name": "A", "subject": "Visible"}}])
+            doc.subject = "Changed later"
+            self.assertNotIn("subject", cards.project_records(sources)[0]["fields"])
 
     def test_rejection_and_expiry_do_not_apply(self):
         key = self.decision_fixture()
