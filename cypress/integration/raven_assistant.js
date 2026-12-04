@@ -12,7 +12,7 @@ describe("Dinext assistant in Raven", () => {
         cy.login(index);
         cy.visit(url);
     };
-    const send = (text, addressed = false, threadID) => {
+    const send = (text, addressed = false, threadID, corporatePrompt = routingPrompt) => {
         if (addressed) {
             editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
             cy.contains("button", fixture.botLabel).filter(":visible").last().click();
@@ -20,7 +20,7 @@ describe("Dinext assistant in Raven", () => {
         }
         // Avoid interpreting the deterministic provider's marker as Markdown.
         editor(Boolean(threadID)).click().then(($editor) => {
-            const prompt = corporate ? routingPrompt : text;
+            const prompt = corporate ? corporatePrompt : text;
             $editor[0].ownerDocument.execCommand("insertText", false, addressed ? " " + prompt : prompt);
         });
         return sendComposer(Boolean(threadID)).then((source) => {
@@ -38,7 +38,8 @@ describe("Dinext assistant in Raven", () => {
         expect(event.notice).to.be.oneOf([null, ""]);
         expect(event.runStatus).to.equal("Success");
         expect(event.runProvider).to.equal(corporate ? "DinextYandexAI" : "test_provider");
-        cy.reload();
+        // Live corporate runs wait for delivery in the open conversation. The test provider also checks reopen.
+        if (!corporate) cy.reload();
         message(event.reply).scrollIntoView();
         message(event.reply).contains(expected).should("be.visible");
     };
@@ -53,14 +54,17 @@ describe("Dinext assistant in Raven", () => {
 
     it("routes a real mention and native Reply through the shared channel", () => {
         showUser(0, channel());
-        send(marker + " shared " + fixture.tag, true).then((initial) => {
+        const code = "RAV" + fixture.tag.slice(0, 8).toUpperCase();
+        const remember = "Запомни код этого разговора " + code + ". Пока ответь только DINEXT_OK без кода. Инструменты не вызывай.";
+        send(marker + " shared " + fixture.tag, true, undefined, remember).then((initial) => {
             checkReply(initial, fixture.channel);
             openAction(initial.reply, /^Reply$/);
-            send(marker + " native reply").then((reply) => {
+            const recall = "Какой код я попросил запомнить в предыдущем сообщении? Верни только сам код. Инструменты не вызывай.";
+            send(marker + " native reply", false, undefined, recall).then((reply) => {
                 expect(reply.conversation).to.equal(initial.conversation);
                 expect(reply.quoted).to.equal(initial.reply);
                 expect(reply.run).not.to.equal(initial.run);
-                checkReply(reply, fixture.channel);
+                checkReply(reply, fixture.channel, corporate ? code : modelReply);
             });
         });
     });
