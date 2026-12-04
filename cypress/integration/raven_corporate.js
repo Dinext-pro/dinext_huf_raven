@@ -1,6 +1,13 @@
 import { part, actions, message, editor, watchComposer, sendComposer } from "../support/raven_composer";
 
 const runCorporate = Cypress.env("corporate") ? describe : describe.skip;
+const selected = Cypress.env("ravenErpCase");
+if (selected && !["read", "update", "race", "delete"].includes(selected)) {
+    throw new Error("Unknown Raven ERP acceptance case: " + selected);
+}
+const scenario = (key, title, exercise) => {
+    if (!selected || selected === key) it(title, exercise);
+};
 
 runCorporate("Corporate assistant in the localhost QA channel", () => {
     const endpoint = "raven.api.conversation_extensions.";
@@ -45,7 +52,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     before(() => cy.task("assistantFixture", null, { log: false }).then((value) => { fixture = value; }));
     beforeEach(watchComposer);
 
-    it("shows only permitted ERP data to employees reading the same response", () => {
+    scenario("read", "shows only permitted ERP data to employees reading the same response", () => {
         cy.login(0);
         cy.visit(channel());
         const query = { operation: "get_document", parameters: { doctype: "Task", name: fixture.task, fields: ["project", "subject"] } };
@@ -76,7 +83,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         });
     });
 
-    it("rejects a proposed change and confirms a new one using the in-channel buttons", () => {
+    scenario("update", "rejects a proposed change and confirms a new one using the in-channel buttons", () => {
         cy.login(0);
         cy.visit(channel());
         const change = { operation: "update", doctype: "Task", name: fixture.task,
@@ -109,7 +116,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         });
     });
 
-    it("settles concurrent confirm and reject requests once", () => {
+    scenario("race", "settles concurrent confirm and reject requests once", () => {
         cy.login(0);
         cy.visit(channel());
         const initialSubject = "Delete acceptance " + fixture.tag;
@@ -149,7 +156,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         });
     });
 
-    it("honors the fixture employee's native permission to delete a disposable Task", () => {
+    scenario("delete", "honors the fixture employee's native permission to delete a disposable Task", () => {
         cy.login(0);
         cy.visit(channel());
         const change = { operation: "delete", doctype: "Task", name: fixture.delete_task };
