@@ -66,7 +66,11 @@ def fixture(model=None):
             member.db_insert()
             frappe.clear_document_cache("Project", PROJECT)
             with bridge.employee_context(alice):
-                disposable = acceptance._insert("Task", project=PROJECT, subject=f"Delete acceptance {tag}")
+                # Frappe may reuse the last deleted sequence number. A unique fixture name
+                # cannot inherit Raven links left by a previous record with that number.
+                disposable = frappe.get_doc({
+                    "doctype": "Task", "project": PROJECT, "subject": f"Delete acceptance {tag}",
+                }).insert(set_name=f"DINEXT-RAVEN-QA-{tag}")
             state.delete_task = disposable.name
             frappe.share.add("Task", disposable.name, user=alice, read=1, write=1, notify=0)
             _snapshot(snapshot, state)
