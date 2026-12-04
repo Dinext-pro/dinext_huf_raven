@@ -129,13 +129,17 @@ def _delete_event_data(state, scope):
         _delete("Agent Conversation", conversation)
 
 
-def _delete_users(state):
+def _clear_user_sessions(user):
     from frappe.sessions import clear_sessions
 
+    if not re.fullmatch(r"ai-qa-[0-9a-f]{20}-[12]@example\.invalid", user):
+        raise RuntimeError("Only generated Raven acceptance sessions can be cleared.")
+    clear_sessions(user=user, keep_current=False, force=True)
+
+
+def _delete_users(state):
     for user in state.users:
-        if not re.fullmatch(r"ai-qa-[0-9a-f]{20}-[12]@example\.invalid", user):
-            raise RuntimeError("Only generated Raven acceptance users can be removed.")
-        clear_sessions(user=user, keep_current=False, force=True)
+        _clear_user_sessions(user)
         _delete_where("File", owner=user)
         for field in ("dm_user_1", "dm_user_2"):
             _delete_where("Raven Channel", **{field: user, "is_direct_message": 1})

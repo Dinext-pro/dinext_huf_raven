@@ -112,15 +112,19 @@ def _recover(path):
 
 
 def _retry_cleanup(state):
-    for retry in range(3):
+    deadline = time.monotonic() + 45
+    delay = 0.5
+    while True:
         try:
             _cleanup(state)
             return
         except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
             frappe.db.rollback()
-            if retry == 2:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise
-            time.sleep(0.5)
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 5)
 
 
 def _grant_agent(agent, user):
@@ -147,18 +151,25 @@ def _restore_task(state):
 
 
 def _cleanup(state):
-    shares = [name for name in (state.task, state.get("delete_task")) if name]
     for user in state.users:
         if frappe.db.exists("User", user):
             frappe.db.set_value("User", user, "enabled", 0)
+        acceptance._clear_user_sessions(user)
+    frappe.db.commit()
+    shares = [name for name in (state.task, state.get("delete_task")) if name]
+    grant = frappe.get_meta("Agent").get_field("allowed_users").options
+    for user in state.users:
         acceptance._delete_where("User Permission", user=user, allow="Project", for_value=PROJECT)
-        acceptance._delete_where("Project Team Details", parent=PROJECT, parenttype="Project",
-                                 parentfield="custom_ts_details", pt_participant=user)
+        frappe.db.delete("Project Team Details", {
+            "parent": PROJECT, "parenttype": "Project",
+            "parentfield": "custom_ts_details", "pt_participant": user,
+        })
         acceptance._delete_where("Raven Workspace Member", workspace=state.workspace, user=user)
         acceptance._delete_where("Raven Channel Member", channel_id=state.channel, user_id=user)
         acceptance._delete_where("DocShare", share_doctype="Task", share_name=["in", shares], user=user)
-        grant = frappe.get_meta("Agent").get_field("allowed_users").options
-        acceptance._delete_where(grant, parent=state.agent, parenttype="Agent", parentfield="allowed_users", user=user)
+        frappe.db.delete(grant, {
+            "parent": state.agent, "parenttype": "Agent", "parentfield": "allowed_users", "user": user,
+        })
     frappe.clear_document_cache("Agent", state.agent)
     frappe.clear_document_cache("Project", PROJECT)
     frappe.db.commit()

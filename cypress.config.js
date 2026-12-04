@@ -111,7 +111,7 @@ module.exports = {
                 }
                 return closing;
             };
-            on("after:spec", closeFixture);
+            on("before:spec", closeFixture);
             on("after:run", closeFixture);
             return config;
         },
