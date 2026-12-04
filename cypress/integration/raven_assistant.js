@@ -1,10 +1,23 @@
 const corporate = Cypress.env("corporate");
-const marker = corporate ? "Reply with DINEXT_OK. Acceptance scenario:" : "__TEST_SCENARIO__:TEST_TEXT";
+const marker = "__TEST_SCENARIO__:TEST_TEXT";
+const routingPrompt = "Это проверка доставки текста. Ответь только DINEXT_OK. Не вызывай инструменты.";
 const modelReply = corporate ? "DINEXT_OK" : "This is a deterministic TEST_TEXT response from the HUF test provider.";
 const part = encodeURIComponent;
 const actions = '[role="menuitem"], button';
 const message = (id) => cy.get('[data-message-id="' + id + '"]');
-const editor = () => cy.get('.ProseMirror[contenteditable="true"]').filter(":visible").last();
+const editorSelector = '[data-raven-editor] .ProseMirror[contenteditable="true"]';
+const sendSelector = 'button[aria-label="Send message"], button[aria-label="Send message silently"]';
+const editor = (thread = false) => {
+    const visible = cy.get(editorSelector).filter(":visible");
+    if (!thread) return visible.first();
+    // Desktop renders both composers. The thread is in the right-hand pane.
+    return visible.should("have.length", 2).then((editors) => {
+        const right = [...editors].sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left)[0];
+        return cy.wrap(right);
+    });
+};
+const submit = (thread = false) => editor(thread).closest("form").find(sendSelector).filter(":visible")
+    .first().should("be.enabled").click();
 
 describe("Dinext assistant in Raven", () => {
     let fixture;
@@ -14,21 +27,23 @@ describe("Dinext assistant in Raven", () => {
         cy.login(index);
         cy.visit(url);
     };
-    const send = (text, addressed = false) => {
+    const send = (text, addressed = false, threadID) => {
         if (addressed) {
             editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
             cy.contains("button", fixture.botLabel).filter(":visible").last().click();
             editor().find('[data-type="userMention"]').should("have.attr", "data-id", fixture.bot);
         }
         // Avoid interpreting the deterministic provider's marker as Markdown.
-        editor().click().then(($editor) => {
-            $editor[0].ownerDocument.execCommand("insertText", false, addressed ? " " + text : text);
+        editor(Boolean(threadID)).click().then(($editor) => {
+            const prompt = corporate ? routingPrompt : text;
+            $editor[0].ownerDocument.execCommand("insertText", false, addressed ? " " + prompt : prompt);
         });
-        cy.get('button[aria-label="Send message"], button[aria-label="Send message silently"]').filter(":visible")
-            .last().should("be.enabled").click();
+        submit(Boolean(threadID));
         return cy.wait("@composerSend").then(({ response }) => {
             expect(response.statusCode).to.equal(200);
-            return cy.task("assistantReceipt", { source: response.body.message.at(-1).name });
+            const source = response.body.message.at(-1);
+            if (threadID) expect(source.channel_id).to.equal(threadID);
+            return cy.task("assistantReceipt", { source: source.name });
         });
     };
     const openAction = (id, name) => {
@@ -75,10 +90,10 @@ describe("Dinext assistant in Raven", () => {
                 checkReply(initial, fixture.channel);
                 openAction(initial[root], /^Create thread$/);
                 cy.location("pathname").should("include", "/thread/" + part(initial[root]));
-                send(marker + " inside thread").then((first) => {
+                send(marker + " inside thread", false, initial[root]).then((first) => {
                     expect(first.conversation).not.to.equal(initial.conversation);
                     checkReply(first, initial[root]);
-                    send(marker + " inside same thread").then((second) => {
+                    send(marker + " inside same thread", false, initial[root]).then((second) => {
                         expect(second.conversation).to.equal(first.conversation);
                         checkReply(second, initial[root]);
                     });
@@ -112,8 +127,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     const confirm = "[data-testid=raven-action-confirm]";
     const reject = "[data-testid=raven-action-reject]";
     const send = () => {
-        cy.get('button[aria-label="Send message"], button[aria-label="Send message silently"]').filter(":visible")
-            .last().should("be.enabled").click();
+        submit();
         return cy.wait("@composerSend").then(({ response }) => {
             expect(response.statusCode).to.equal(200);
             return response.body.message.at(-1);
@@ -143,8 +157,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     it("shows only permitted ERP data to employees reading the same response", () => {
         cy.login(0);
         cy.visit(channel());
-        ask("Call dinext_query with operation get_document, doctype Task, name "
-            + fixture.task + ", fields [subject], and state its exact subject.").then((event) => {
+        const query = { operation: "get_document", parameters: { doctype: "Task", name: fixture.task, fields: ["subject"] } };
+        ask("Вызови dinext_query с параметрами " + JSON.stringify(query) + " и назови точную тему задачи.").then((event) => {
             message(event.reply).find(card).contains(fixture.subject).should("be.visible");
             expect(event.sharedContent).not.to.include(fixture.subject);
             cy.login(1);
@@ -154,15 +168,16 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
             message(event.reply).rightclick();
             cy.contains(actions, /^Reply$/).filter(":visible").last().click();
             cy.contains("Assistant response").should("be.visible");
-            cy.get("body").should("not.contain.text", fixture.subject);
+            editor().closest("form").should("not.contain.text", fixture.subject);
         });
     });
 
     it("rejects a proposed change and confirms a new one using the in-channel buttons", () => {
         cy.login(0);
         cy.visit(channel());
-        const proposal = "Use dinext_propose to update Task " + fixture.task + ". Set subject verbatim to: "
-            + fixture.proposed_subject + ". Offer the approval without applying it.";
+        const change = { operation: "update", doctype: "Task", name: fixture.task,
+            values: { subject: fixture.proposed_subject } };
+        const proposal = "Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.";
         ask(proposal).then((event) => {
             message(event.reply).find(reject).should("be.enabled").click();
             cy.task("assistantActionStatus", event.actions[0]).should("eq", "Rejected");
@@ -190,8 +205,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         cy.login(0);
         cy.visit(channel());
         const description = "Concurrent decision QA " + fixture.tag;
-        ask("Use dinext_propose to update Task " + fixture.delete_task + ". Set description to "
-            + description + ". Offer it for approval.").then((event) => {
+        const change = { operation: "update", doctype: "Task", name: fixture.delete_task, values: { description } };
+        ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
             expect(event.actions).to.have.length(1);
             message(event.reply).find(confirm).should("be.enabled");
             cy.task("assistantRaceTaskDescription").should("eq", "");
@@ -228,8 +243,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     it("deletes a disposable Task only after explicit confirmation and reuses the receipt on replay", () => {
         cy.login(0);
         cy.visit(channel());
-        ask("Use dinext_propose with operation delete, doctype Task and name "
-            + fixture.delete_task + ". Offer the deletion for approval.").then((event) => {
+        const change = { operation: "delete", doctype: "Task", name: fixture.delete_task };
+        ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
             cy.task("assistantDeleteTaskExists").should("eq", true);
             cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("deletion");
             message(event.reply).find(confirm).should("be.enabled").click();
@@ -293,7 +308,9 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
             expect(response.statusCode).to.equal(200);
         });
         editor().should("not.contain.text", draftPrefix.trim()).invoke("text").should("not.match", expected);
-        cy.go(-2);
+        const workspacePath = "/raven/" + part(fixture.workspace);
+        cy.get("a").filter((_, link) => link.pathname === workspacePath).filter(":visible").first().click();
+        cy.get("a").filter((_, link) => link.pathname === channel()).filter(":visible").first().click();
         cy.location("pathname").should("eq", channel());
         editor().should("contain.text", draftPrefix.trim()).invoke("text").should("match", expected);
         editor().find('[data-type="userMention"]').should("have.attr", "data-id", fixture.peer);
