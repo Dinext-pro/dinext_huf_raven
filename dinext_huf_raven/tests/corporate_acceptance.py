@@ -220,3 +220,32 @@ def proposal_attempts(event):
         if isinstance(arguments, dict):
             attempts.append({key: arguments.get(key) for key in ("operation", "doctype", "name")})
     return attempts
+
+def check_linked_delete():
+    """Verify that the ERP deletion used by an assistant rejects a linked Task on localhost."""
+    from dinext_huf_raven import actions
+
+    with fixture() as state:
+        link = frappe.get_doc({
+            "doctype": "Raven Channel", "channel_name": "erp-link-check-" + state.tag,
+            "workspace": state.workspace, "type": "Private",
+            "linked_doctype": "Task", "linked_document": state.delete_task,
+        })
+        link.flags.do_not_add_member = True
+        link.insert(ignore_permissions=True)
+        try:
+            assert state.may_delete_disposable
+            payload = {"operation": "delete", "doctype": "Task", "name": state.delete_task, "values": {}}
+            with bridge.employee_context(state.users[0]):
+                doc, _ = actions._prepare(payload, lock=True)
+                try:
+                    actions._execute(payload, doc)
+                except frappe.LinkExistsError:
+                    assert frappe.db.exists("Task", state.delete_task)
+                    assert frappe.db.exists("Raven Channel", link.name)
+                else:
+                    raise AssertionError("A linked Task was deleted")
+        finally:
+            # The channel is created solely inside this uncommitted validation.
+            frappe.db.rollback()
+        return {"linked_delete_rejected": True}
