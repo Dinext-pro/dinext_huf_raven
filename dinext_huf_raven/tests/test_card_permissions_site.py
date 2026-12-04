@@ -121,6 +121,9 @@ def _exercise(tag):
         with bridge.employee_context(alice):
             full = get_message_card(receipt)
             assert full["text"] == marker and len(full["files"]) == 1
+            record = full["records"][0]["fields"]
+            assert record["project_name"] == project.project_name
+            assert float(record["estimated_costing"]) == float(expected)
             old_link = full["files"][0]["url"]
             csv_text = _read_file(old_link).decode("utf-8-sig")
             exported = list(csv.DictReader(io.StringIO(csv_text)))

@@ -185,8 +185,8 @@ def _view(event):
         if result["actions"]:
             result["text"] = _("Review the proposed change.")
         else:
+            # Keep the permission-checked ERP values alongside the model’s explanation.
             result["text"] = event.response or ""
-            result["records"] = []
         for file_id in json.loads(event.access_checks or "{}").get("artifacts", []):
             file = _artifact(event, file_id)
             args = urlencode({"message_id": event.reply_message, "file_id": file.name})

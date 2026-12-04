@@ -35,7 +35,9 @@ class TestCardViews(unittest.TestCase):
         check = self.patch(business, "recheck_disclosure", return_value=True)
         access = self.patch(cards, "checked_doc", return_value=row)
         self.patch(cards, "visible_fields", return_value={"subject": frappe._dict(fieldtype="Data")})
-        self.assertEqual(cards.get_message_card("receipt")["text"], "CONFIDENTIAL")
+        full = cards.get_message_card("receipt")
+        self.assertEqual(full["text"], "CONFIDENTIAL")
+        self.assertEqual(full["records"][0]["fields"]["subject"], "Allowed")
         check.return_value = False
         partial = cards.get_message_card("receipt")
         self.assertNotIn("CONFIDENTIAL", json.dumps(partial))
