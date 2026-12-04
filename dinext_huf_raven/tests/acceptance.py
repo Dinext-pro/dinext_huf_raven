@@ -391,7 +391,7 @@ def _browser_request(state, request):
                        if key in {"sid", "user_id", "full_name", "system_user", "user_image"}}
         return {"user": user, "cookies": cookies}
     source, text = request.get("source"), request.get("text")
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + (620 if state.corporate else 120)
     while time.monotonic() < deadline:
         frappe.db.rollback()
         if not source and text:

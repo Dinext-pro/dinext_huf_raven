@@ -50,7 +50,7 @@ module.exports = {
     requestTimeout: 120000,
     responseTimeout: 120000,
     pageLoadTimeout: 120000,
-    taskTimeout: 150000,
+    taskTimeout: 650000,
     viewportWidth: 1440,
     viewportHeight: 960,
     e2e: {

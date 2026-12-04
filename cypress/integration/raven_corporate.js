@@ -1,0 +1,138 @@
+import { part, actions, message, editor, watchComposer, sendComposer } from "../support/raven_composer";
+
+const runCorporate = Cypress.env("corporate") ? describe : describe.skip;
+
+runCorporate("Corporate assistant in the localhost QA channel", () => {
+    const endpoint = "raven.api.conversation_extensions.";
+    let fixture;
+    const channel = () => "/raven/" + part(fixture.workspace) + "/" + part(fixture.channel);
+    const card = "[data-testid=raven-message-card]";
+    const confirm = "[data-testid=raven-action-confirm]";
+    const reject = "[data-testid=raven-action-reject]";
+
+    const ask = (prompt) => {
+        editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
+        cy.contains("button", fixture.botLabel).filter(":visible").last().click();
+        editor().find('[data-type="userMention"]').should("have.attr", "data-id", fixture.bot);
+        editor().then(($editor) => {
+            $editor[0].ownerDocument.execCommand("insertText", false, " " + prompt);
+        });
+        return sendComposer().then((doc) => cy.task("assistantReceipt", { source: doc.name })).then((event) => {
+            expect(event.replyChannel).to.equal(fixture.channel);
+            expect(event.runProvider).to.equal("DinextYandexAI");
+            expect(event.runStatus).to.equal("Success");
+            cy.reload();
+            return cy.wrap(event);
+        });
+    };
+
+    before(() => cy.task("assistantFixture", null, { log: false }).then((value) => { fixture = value; }));
+    beforeEach(watchComposer);
+
+    it("shows only permitted ERP data to employees reading the same response", () => {
+        cy.login(0);
+        cy.visit(channel());
+        const query = { operation: "get_document", parameters: { doctype: "Task", name: fixture.task, fields: ["subject"] } };
+        ask("Вызови dinext_query с параметрами " + JSON.stringify(query) + " и назови точную тему задачи.").then((event) => {
+            message(event.reply).find(card).contains(fixture.subject).should("be.visible");
+            expect(event.sharedContent).not.to.include(fixture.subject);
+            cy.login(1);
+            cy.visit(channel());
+            message(event.reply).should("be.visible").and("not.contain.text", fixture.subject);
+            message(event.reply).find(confirm).should("not.exist");
+            message(event.reply).rightclick();
+            cy.contains(actions, /^Reply$/).filter(":visible").last().click();
+            cy.contains("Assistant response").should("be.visible");
+            editor().closest("form").should("not.contain.text", fixture.subject);
+        });
+    });
+
+    it("rejects a proposed change and confirms a new one using the in-channel buttons", () => {
+        cy.login(0);
+        cy.visit(channel());
+        const change = { operation: "update", doctype: "Task", name: fixture.task,
+            values: { subject: fixture.proposed_subject } };
+        const proposal = "Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.";
+        ask(proposal).then((event) => {
+            message(event.reply).find(reject).should("be.enabled").click();
+            cy.task("assistantActionStatus", event.actions[0]).should("eq", "Rejected");
+            cy.reload();
+            message(event.reply).find(confirm).should("not.exist");
+        });
+        cy.task("assistantTaskSubject").should("eq", fixture.subject);
+        ask(proposal).then((event) => {
+            cy.task("assistantTaskSubject").should("eq", fixture.subject);
+            cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("decision");
+            message(event.reply).find(confirm).should("be.enabled").click();
+            cy.wait("@decision").then(({ request, response }) => {
+                expect(response.statusCode).to.equal(200);
+                cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
+                cy.task("assistantTaskSubject").should("eq", fixture.proposed_subject);
+                const values = typeof request.body === "string"
+                    ? Object.fromEntries(new URLSearchParams(request.body)) : request.body;
+                cy.call(endpoint + "decide_message_action", values).its("status").should("eq", "Applied");
+                cy.task("assistantTaskSubject").should("eq", fixture.proposed_subject);
+            });
+        });
+    });
+
+    it("settles concurrent confirm and reject requests once", () => {
+        cy.login(0);
+        cy.visit(channel());
+        const description = "Concurrent decision QA " + fixture.tag;
+        const change = { operation: "update", doctype: "Task", name: fixture.delete_task, values: { description } };
+        ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
+            expect(event.actions).to.have.length(1);
+            message(event.reply).find(confirm).should("be.enabled");
+            cy.task("assistantRaceTaskDescription").should("eq", "");
+            const payload = { message_id: event.reply, action_id: event.actions[0] };
+            const responses = cy.window().then((win) => Promise.all(["confirm", "reject"].map(async (decision) => {
+                const response = await win.fetch("/api/method/" + endpoint + "decide_message_action", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": win.csrf_token },
+                    body: JSON.stringify({ ...payload, decision }),
+                });
+                expect(response.status).to.equal(200);
+                return (await response.json()).message.status;
+            })));
+            responses.then((statuses) => {
+                expect(statuses.every((status) => ["Applied", "Rejected", "Applying", "Queued"].includes(status)))
+                    .to.equal(true);
+                cy.task("assistantActionStatus", event.actions[0]).then((finalStatus) => {
+                    expect(finalStatus).to.be.oneOf(["Applied", "Rejected"]);
+                    expect(statuses.filter((status) => ["Applied", "Rejected"].includes(status))
+                        .every((status) => status === finalStatus)).to.equal(true);
+                    cy.reload();
+                    message(event.reply).find(confirm).should("not.exist");
+                    cy.call(endpoint + "decide_message_action", { ...payload, decision: "reject" })
+                        .its("status").should("eq", finalStatus);
+                    cy.task("assistantRaceTaskDescription").then((actual) => {
+                        if (finalStatus === "Applied") expect(actual).to.include(description);
+                        else expect(actual).to.equal("");
+                    });
+                });
+            });
+        });
+    });
+
+    it("deletes a disposable Task only after explicit confirmation and reuses the receipt on replay", () => {
+        cy.login(0);
+        cy.visit(channel());
+        const change = { operation: "delete", doctype: "Task", name: fixture.delete_task };
+        ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
+            cy.task("assistantDeleteTaskExists").should("eq", true);
+            cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("deletion");
+            message(event.reply).find(confirm).should("be.enabled").click();
+            cy.wait("@deletion").then(({ request, response }) => {
+                expect(response.statusCode).to.equal(200);
+                cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
+                cy.task("assistantDeleteTaskExists").should("eq", false);
+                const values = typeof request.body === "string"
+                    ? Object.fromEntries(new URLSearchParams(request.body)) : request.body;
+                cy.call(endpoint + "decide_message_action", values).its("status").should("eq", "Applied");
+                cy.task("assistantDeleteTaskExists").should("eq", false);
+            });
+        });
+    });
+
+});
