@@ -1,4 +1,4 @@
-import { part, actions, message, editorSelector, editor, watchComposer, sendComposer } from "../support/raven_composer";
+import { part, actions, message, editor, watchComposer, sendComposer } from "../support/raven_composer";
 
 const corporate = Cypress.env("corporate");
 const marker = "__TEST_SCENARIO__:TEST_TEXT";
@@ -70,16 +70,21 @@ describe("Dinext assistant in Raven", () => {
             showUser(0, channel());
             send(marker + " start " + root + " thread", true).then((initial) => {
                 checkReply(initial, fixture.channel);
+                cy.intercept("POST", "**/api/method/raven.api.threads.create_thread").as("createThread");
                 openAction(initial[root], /^Create thread$/);
-                cy.location("pathname").should("include", "/thread/" + part(initial[root]));
-                const joinButton = ($body) => $body.find("button:visible").filter((_, button) => button.textContent.trim() === "Join");
-                cy.get("body").should(($body) => {
-                    const composers = $body.find(editorSelector).filter(":visible").length;
-                    expect(composers === 2 || joinButton($body).length === 1).to.equal(true);
-                }).then(($body) => {
-                    const join = joinButton($body);
-                    if (join.length) cy.wrap(join).click();
+                cy.wait("@createThread").then(({ response }) => {
+                    expect(response.statusCode).to.equal(200);
+                    const created = response.body.message;
+                    expect(created.thread_id).to.equal(initial[root]);
+                    expect(created.channel_id).to.equal(fixture.channel);
+                    cy.getCookie("user_id", { log: false }).then((cookie) => {
+                        const self = created.members[decodeURIComponent(cookie.value)];
+                        expect(self.is_admin).to.equal(1);
+                        expect(self.channel_member_name).to.be.a("string").and.not.to.be.empty;
+                    });
                 });
+                cy.location("pathname").should("include", "/thread/" + part(initial[root]));
+                editor(true).should("be.visible");
                 send(marker + " inside thread", false, initial[root]).then((first) => {
                     expect(first.conversation).not.to.equal(initial.conversation);
                     checkReply(first, initial[root]);

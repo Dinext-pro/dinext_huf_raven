@@ -32,6 +32,8 @@ The card shows the original, permission-checked ERP values and available files a
 
 The microphone adds a transcript to the original draft, preserving typed text and mentions. Edit it before pressing **Send**. Enable dictation in **Dinext AI Settings** and select the speech model on the Huf agent. An optional **Dictation Agent** can supply a different model. Raven passes the language from the employee Frappe profile to the speech model. Select Russian for Russian dictation. Text chat remains available during a speech-provider outage.
 
+To use the Desk widget, turn on **Show Raven on Desk** in **Raven Settings** and give the employee the **Raven User** role. Open the Raven button on Desk.
+
 ## Install on Frappe 15
 
 Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. In the bench `apps` directory, check out Raven, Huf and this integration on `feat/dinext_ai` from Dinext-pro. Use `dinext/main/v15` from `Dinext-pro/dinext_platform` for the managed File API used by protected reports and charts.
