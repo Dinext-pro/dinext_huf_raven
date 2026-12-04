@@ -46,6 +46,7 @@ function fixtureProcess(bench, language) {
 
 module.exports = {
     video: false,
+    watchForFileChanges: false,
     includeShadowDom: true,
     defaultCommandTimeout: 60000,
     requestTimeout: 120000,
@@ -69,6 +70,7 @@ module.exports = {
                 corporateChatOnly: corporate && process.env.DINEXT_RAVEN_CORPORATE_CHAT_ONLY === "1",
             };
             let fixture;
+            let closing = Promise.resolve();
             const bench = process.env.DINEXT_AI_BENCH || path.resolve(__dirname, "../..");
             on("task", {
                 assistantProgress(message) {
@@ -77,7 +79,8 @@ module.exports = {
                     console.log("Raven QA:", safe.slice(0, 300));
                     return null;
                 },
-                assistantFixture(options) {
+                async assistantFixture(options) {
+                    await closing;
                     if (!fixture) fixture = fixtureProcess(bench, options?.language);
                     return fixture.request({ command: "fixture" });
                 },
@@ -100,11 +103,13 @@ module.exports = {
                     return fixture.request({ command: "deleteTaskExists" });
                 },
             });
-            const closeFixture = async () => {
-                if (!fixture) return;
-                const active = fixture;
-                fixture = undefined;
-                await active.close();
+            const closeFixture = () => {
+                if (fixture) {
+                    const active = fixture;
+                    fixture = undefined;
+                    closing = closing.then(() => active.close());
+                }
+                return closing;
             };
             on("after:spec", closeFixture);
             on("after:run", closeFixture);
