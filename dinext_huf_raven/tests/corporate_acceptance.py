@@ -58,13 +58,24 @@ def fixture(model=None):
             acceptance._insert("User Permission", user=alice, allow="Project", for_value=PROJECT)
             frappe.get_doc("User", alice).add_roles("Dinext_User")
             frappe.clear_cache(user=alice)
+            project = frappe.get_doc("Project", PROJECT)
+            member = project.append("custom_ts_details", {
+                "pt_role": "QA Engineer", "pt_participant_type": "User", "pt_participant": alice,
+                "allow_approval": 0, "pt_allow_pss": 0,
+            })
+            member.db_insert()
+            frappe.clear_document_cache("Project", PROJECT)
             with bridge.employee_context(alice):
                 disposable = acceptance._insert("Task", project=PROJECT, subject=f"Delete acceptance {tag}")
             state.delete_task = disposable.name
+            frappe.share.add("Task", disposable.name, user=alice, read=1, write=1, notify=0)
             _snapshot(snapshot, state)
             acceptance._create_dms(state)
             with bridge.employee_context(alice):
                 assert frappe.has_permission("Task", "write", TASK)
+                assert frappe.has_permission("Task", "read", disposable)
+                assert frappe.has_permission("Task", "write", disposable)
+                state.may_delete_disposable = frappe.has_permission("Task", "delete", disposable)
             with bridge.employee_context(state.users[1]):
                 assert not frappe.has_permission("Task", "read", TASK)
             frappe.db.commit()
@@ -136,16 +147,20 @@ def _restore_task(state):
 
 
 def _cleanup(state):
+    shares = [name for name in (state.task, state.get("delete_task")) if name]
     for user in state.users:
         if frappe.db.exists("User", user):
             frappe.db.set_value("User", user, "enabled", 0)
         acceptance._delete_where("User Permission", user=user, allow="Project", for_value=PROJECT)
+        acceptance._delete_where("Project Team Details", parent=PROJECT, parenttype="Project",
+                                 parentfield="custom_ts_details", pt_participant=user)
         acceptance._delete_where("Raven Workspace Member", workspace=state.workspace, user=user)
         acceptance._delete_where("Raven Channel Member", channel_id=state.channel, user_id=user)
-        acceptance._delete_where("DocShare", share_doctype="Task", share_name=state.task, user=user)
+        acceptance._delete_where("DocShare", share_doctype="Task", share_name=["in", shares], user=user)
         grant = frappe.get_meta("Agent").get_field("allowed_users").options
         acceptance._delete_where(grant, parent=state.agent, parenttype="Agent", parentfield="allowed_users", user=user)
     frappe.clear_document_cache("Agent", state.agent)
+    frappe.clear_document_cache("Project", PROJECT)
     frappe.db.commit()
     if state.get("delete_task") and frappe.db.exists("Task", {
         "name": state.delete_task, "project": PROJECT, "owner": state.users[0],
@@ -180,3 +195,13 @@ def query_proof(state, event):
             document = result.get("document", {})
             return {"project": document.get("project"), "subject": document.get("subject")}
     return None
+
+
+def proposal_attempts(event):
+    attempts = []
+    for raw in frappe.get_all("Agent Tool Call", filters={"agent_run": event.huf_run, "tool": "dinext_propose"},
+                              pluck="tool_args"):
+        arguments = frappe.parse_json(raw)
+        if isinstance(arguments, dict):
+            attempts.append({key: arguments.get(key) for key in ("operation", "doctype", "name")})
+    return attempts

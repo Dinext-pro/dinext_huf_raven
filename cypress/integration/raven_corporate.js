@@ -148,12 +148,20 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         });
     });
 
-    it("deletes a disposable Task only after explicit confirmation and reuses the receipt on replay", () => {
+    it("honors the fixture employee's native permission to delete a disposable Task", () => {
         cy.login(0);
         cy.visit(channel());
         const change = { operation: "delete", doctype: "Task", name: fixture.delete_task };
+        cy.task("assistantDeleteTaskExists").should("eq", true);
         ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
+            expect(event.proposalAttempts).to.deep.include(change);
             cy.task("assistantDeleteTaskExists").should("eq", true);
+            if (!fixture.mayDeleteDisposable) {
+                expect(event.actions).to.have.length(0);
+                message(event.reply).scrollIntoView();
+                message(event.reply).should("be.visible").find(confirm).should("not.exist");
+                return;
+            }
             cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("deletion");
             checkOffer(event, change);
             decisionButton(event, /^Confirm$/).click();
@@ -170,5 +178,4 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
             });
         });
     });
-
 });

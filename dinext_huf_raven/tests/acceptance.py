@@ -347,9 +347,13 @@ def _browser_request(state, request):
     """Cypress talks over local stdin. No fixture management endpoint is exposed on the site."""
     if request["command"] == "fixture":
         raven_user = frappe.db.get_value("Raven Bot", state.bot, "raven_user")
+        keys = ("workspace", "channel", "dms", "tag")
+        if state.corporate:
+            keys += ("task", "project", "subject", "proposed_subject", "delete_task")
         return {
-            **{key: state[key] for key in ("workspace", "channel", "dms", "tag", "task", "project", "subject", "proposed_subject", "delete_task")},
+            **{key: state[key] for key in keys},
             "corporate": bool(state.corporate),
+            "mayDeleteDisposable": state.get("may_delete_disposable"),
             "language": frappe.db.get_value("User", state.users[0], "language"),
             "bot": raven_user,
             "botLabel": frappe.db.get_value("Raven User", raven_user, "full_name"),
@@ -421,9 +425,10 @@ def _browser_request(state, request):
                         "sharedContent": message.content, "runProvider": provider, "runStatus": status,
                         "quoted": frappe.db.get_value("Raven Message", source, "linked_message")}
                 if state.corporate:
-                    from dinext_huf_raven.tests.corporate_acceptance import query_proof
+                    from dinext_huf_raven.tests.corporate_acceptance import proposal_attempts, query_proof
 
                     receipt["queryRead"] = query_proof(state, event)
+                    receipt["proposalAttempts"] = proposal_attempts(event)
                 return receipt
         time.sleep(0.5)
     raise RuntimeError("Timed out waiting for a committed Raven reply from the local queues.")
