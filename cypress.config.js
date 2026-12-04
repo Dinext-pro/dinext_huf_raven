@@ -4,9 +4,10 @@ const readline = require("node:readline");
 
 // Keep fixture creation and cleanup in one local Python context. Closing the
 // pipe releases it even if Cypress aborts before its after:run callback.
-function fixtureProcess(bench) {
+function fixtureProcess(bench, language) {
     const child = spawn(path.join(bench, "env/bin/python"), ["-m", "dinext_huf_raven.tests.acceptance"], {
         cwd: path.join(bench, "sites"),
+        env: { ...process.env, DINEXT_RAVEN_ACCEPTANCE_LANGUAGE: language === "ru" ? "ru" : "en" },
         stdio: ["pipe", "pipe", "inherit"],
     });
     const pending = [];
@@ -76,8 +77,8 @@ module.exports = {
                     console.log("Raven QA:", safe.slice(0, 300));
                     return null;
                 },
-                assistantFixture() {
-                    if (!fixture) fixture = fixtureProcess(bench);
+                assistantFixture(options) {
+                    if (!fixture) fixture = fixtureProcess(bench, options?.language);
                     return fixture.request({ command: "fixture" });
                 },
                 assistantLogin(index) {
@@ -99,7 +100,14 @@ module.exports = {
                     return fixture.request({ command: "deleteTaskExists" });
                 },
             });
-            on("after:run", () => fixture ? fixture.close() : undefined);
+            const closeFixture = async () => {
+                if (!fixture) return;
+                const active = fixture;
+                fixture = undefined;
+                await active.close();
+            };
+            on("after:spec", closeFixture);
+            on("after:run", closeFixture);
             return config;
         },
     },

@@ -2,7 +2,9 @@ const part = encodeURIComponent;
 const actions = '[role="menuitem"], button';
 const message = (id) => cy.get('[data-message-id="' + id + '"]');
 const editorSelector = '[data-raven-editor] .ProseMirror[contenteditable="true"]';
-const sendSelector = 'button[aria-label="Send message"], button[aria-label="Send message silently"]';
+const sendSelector = [
+    "Send message", "Send message silently", "Отправить сообщение", "Отправить без уведомления",
+].map((label) => 'button[aria-label="' + label + '"]').join(", ");
 const editor = (thread = false) => {
     const visible = cy.get(editorSelector).filter(":visible");
     if (!thread) return visible.first();

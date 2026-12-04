@@ -7,11 +7,15 @@ runVoice("Corporate Raven dictation in the localhost QA channel", () => {
     let fixture;
     const channel = () => "/raven/" + part(fixture.workspace) + "/" + part(fixture.channel);
 
-    before(() => cy.task("assistantFixture", null, { log: false }).then((value) => { fixture = value; }));
+    before(() => cy.task("assistantFixture", { language: "ru" }, { log: false }).then((value) => {
+        expect(value.language).to.equal("ru");
+        fixture = value;
+    }));
     beforeEach(watchComposer);
 
     it("transcribes a real microphone stream into an editable draft and sends explicitly", () => {
         cy.login(0);
+        cy.intercept("GET", "**/api/method/" + endpoint + "get_dictation_settings").as("speechSettings");
         cy.fixture("russian-dictation.wav", "base64").then((recording) => {
             cy.visit(channel(), {
                 onBeforeLoad(win) {
@@ -33,6 +37,7 @@ runVoice("Corporate Raven dictation in the localhost QA channel", () => {
                 },
             });
         });
+        cy.wait("@speechSettings").its("response.body.message.enabled").should("eq", true);
         const expected = /проверка связи/i;
         const draftPrefix = "Начало проверки. ";
         const trailer = " — исправлено";

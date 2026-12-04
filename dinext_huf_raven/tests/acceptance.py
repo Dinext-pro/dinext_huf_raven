@@ -49,8 +49,9 @@ def _member(channel, user):
 
 
 def _create_users(state):
+    language = "ru" if os.environ.get("DINEXT_RAVEN_ACCEPTANCE_LANGUAGE") == "ru" else "en"
     for index, address in enumerate(state.users):
-        _insert("User", email=address, first_name=f"QA {index + 1} Raven{state.tag[:8]}", language="en", enabled=1,
+        _insert("User", email=address, first_name=f"QA {index + 1} Raven{state.tag[:8]}", language=language, enabled=1,
                 send_welcome_email=0, roles=[{"role": "Raven User"}, {"role": "Huf User"}])
         update_password(address, state.password)
         frappe.db.set_value("Raven User", address, "onboarded", 1)
@@ -344,6 +345,7 @@ def _browser_request(state, request):
         return {
             **{key: state[key] for key in ("workspace", "channel", "dms", "tag", "task", "subject", "proposed_subject", "delete_task")},
             "corporate": bool(state.corporate),
+            "language": frappe.db.get_value("User", state.users[0], "language"),
             "bot": raven_user,
             "botLabel": frappe.db.get_value("Raven User", raven_user, "full_name"),
             "peer": state.users[1],
