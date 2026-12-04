@@ -130,7 +130,12 @@ def _delete_event_data(state, scope):
 
 
 def _delete_users(state):
+    from frappe.sessions import clear_sessions
+
     for user in state.users:
+        if not re.fullmatch(r"ai-qa-[0-9a-f]{20}-[12]@example\.invalid", user):
+            raise RuntimeError("Only generated Raven acceptance users can be removed.")
+        clear_sessions(user=user, keep_current=False, force=True)
         _delete_where("File", owner=user)
         for field in ("dm_user_1", "dm_user_2"):
             _delete_where("Raven Channel", **{field: user, "is_direct_message": 1})
@@ -365,9 +370,9 @@ def _browser_request(state, request):
     if request["command"] == "taskSubject" and state.corporate:
         frappe.db.rollback()
         return frappe.db.get_value("Task", state.task, "subject")
-    if request["command"] == "raceTaskDescription" and state.corporate:
+    if request["command"] == "raceTaskSubject" and state.corporate:
         frappe.db.rollback()
-        return frappe.db.get_value("Task", state.delete_task, "description") or ""
+        return frappe.db.get_value("Task", state.delete_task, "subject")
     if request["command"] == "deleteTaskExists" and state.corporate:
         frappe.db.rollback()
         return bool(frappe.db.exists("Task", state.delete_task))

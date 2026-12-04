@@ -149,7 +149,7 @@ def _cleanup(state):
     frappe.db.commit()
     if state.get("delete_task") and frappe.db.exists("Task", {
         "name": state.delete_task, "project": PROJECT, "owner": state.users[0],
-        "subject": f"Delete acceptance {state.tag}",
+        "subject": ["in", [f"Delete acceptance {state.tag}", f"Concurrent decision QA {state.tag}"]],
     }):
         acceptance._delete("Task", state.delete_task)
     owner_filter = ["in", state.users]

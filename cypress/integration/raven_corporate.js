@@ -9,8 +9,15 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     const card = "[data-testid=raven-message-card]";
     const confirm = "[data-testid=raven-action-confirm]";
     const cardFor = (event) => message(event.reply).find(card, { timeout: 120000 }).filter(":visible").first();
-    const decisionButton = (event, label) => cardFor(event).contains("button", label, { timeout: 120000 })
-        .should("be.visible").and("be.enabled");
+    const revealCard = (event) => {
+        cardFor(event).scrollIntoView();
+        return cardFor(event).should("be.visible");
+    };
+    const decisionButton = (event, label) => {
+        revealCard(event).contains("button", label, { timeout: 120000 }).scrollIntoView();
+        return cardFor(event).contains("button", label, { timeout: 120000 })
+            .should("be.visible").and("be.enabled");
+    };
     const checkOffer = (event, expected) => cy.call(endpoint + "get_message_card", { message_id: event.reply }).then((view) => {
         expect(event.actions).to.have.length(1);
         const offered = view.actions.find((action) => action.id === event.actions[0]);
@@ -49,12 +56,13 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
                 expect(view.records.some((record) => record.doctype === "Task"
                     && record.fields.project === fixture.project && record.fields.subject === fixture.subject)).to.equal(true);
             });
-            message(event.reply).find(card).should("be.visible").and("contain.text", fixture.project)
+            revealCard(event).should("contain.text", fixture.project)
                 .and("contain.text", fixture.subject)
                 .invoke("text").then((visibleText) => {
                     const protectedText = visibleText.trim();
                     cy.login(1);
                     cy.visit(channel());
+                    message(event.reply).scrollIntoView();
                     message(event.reply).should("be.visible").and("not.contain.text", fixture.project)
                         .and("not.contain.text", fixture.subject).and("not.contain.text", protectedText);
                     message(event.reply).find(confirm).should("not.exist");
@@ -78,7 +86,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
             decisionButton(event, /^Decline$/).click();
             cy.task("assistantActionStatus", event.actions[0]).should("eq", "Rejected");
             cy.reload();
-            message(event.reply).find(confirm).should("not.exist");
+            revealCard(event).find(confirm).should("not.exist");
         });
         cy.task("assistantTaskSubject").should("eq", fixture.subject);
         ask(proposal).then((event) => {
@@ -90,6 +98,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
                 expect(response.statusCode).to.equal(200);
                 cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
                 cy.task("assistantTaskSubject").should("eq", fixture.proposed_subject);
+                cy.reload();
+                revealCard(event).find(confirm).should("not.exist");
                 const values = typeof request.body === "string"
                     ? Object.fromEntries(new URLSearchParams(request.body)) : request.body;
                 cy.call(endpoint + "decide_message_action", values).its("status").should("eq", "Applied");
@@ -101,12 +111,13 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     it("settles concurrent confirm and reject requests once", () => {
         cy.login(0);
         cy.visit(channel());
-        const description = "Concurrent decision QA " + fixture.tag;
-        const change = { operation: "update", doctype: "Task", name: fixture.delete_task, values: { description } };
+        const initialSubject = "Delete acceptance " + fixture.tag;
+        const subject = "Concurrent decision QA " + fixture.tag;
+        const change = { operation: "update", doctype: "Task", name: fixture.delete_task, values: { subject } };
         ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
             checkOffer(event, change);
             decisionButton(event, /^Confirm$/);
-            cy.task("assistantRaceTaskDescription").should("eq", "");
+            cy.task("assistantRaceTaskSubject").should("eq", initialSubject);
             const payload = { message_id: event.reply, action_id: event.actions[0] };
             const responses = cy.window().then((win) => Promise.all(["confirm", "reject"].map(async (decision) => {
                 const response = await win.fetch("/api/method/" + endpoint + "decide_message_action", {
@@ -125,7 +136,7 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
                     expect(statuses.filter((status) => ["Applied", "Rejected"].includes(status))
                         .every((status) => status === finalStatus)).to.equal(true);
                     cy.reload();
-                    message(event.reply).find(confirm).should("not.exist");
+                    revealCard(event).find(confirm).should("not.exist");
                     cy.call(endpoint + "decide_message_action", { ...payload, decision: "reject" })
                         .its("status").should("eq", finalStatus);
                     cy.task("assistantRaceTaskDescription").then((actual) => {
@@ -150,6 +161,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
                 expect(response.statusCode).to.equal(200);
                 cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
                 cy.task("assistantDeleteTaskExists").should("eq", false);
+                cy.reload();
+                revealCard(event).find(confirm).should("not.exist");
                 const values = typeof request.body === "string"
                     ? Object.fromEntries(new URLSearchParams(request.body)) : request.body;
                 cy.call(endpoint + "decide_message_action", values).its("status").should("eq", "Applied");

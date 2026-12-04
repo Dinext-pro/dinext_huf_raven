@@ -93,8 +93,8 @@ module.exports = {
                 assistantTaskSubject() {
                     return fixture.request({ command: "taskSubject" });
                 },
-                assistantRaceTaskDescription() {
-                    return fixture.request({ command: "raceTaskDescription" });
+                assistantRaceTaskSubject() {
+                    return fixture.request({ command: "raceTaskSubject" });
                 },
                 assistantDeleteTaskExists() {
                     return fixture.request({ command: "deleteTaskExists" });

@@ -29,6 +29,7 @@ describe("Dinext assistant in Raven", () => {
         });
     };
     const openAction = (id, name) => {
+        message(id).scrollIntoView();
         message(id).rightclick();
         cy.contains(actions, name).filter(":visible").last().click();
     };
@@ -38,6 +39,7 @@ describe("Dinext assistant in Raven", () => {
         expect(event.runStatus).to.equal("Success");
         expect(event.runProvider).to.equal(corporate ? "DinextYandexAI" : "test_provider");
         cy.reload();
+        message(event.reply).scrollIntoView();
         message(event.reply).contains(expected).should("be.visible");
     };
 
@@ -95,6 +97,7 @@ describe("Dinext assistant in Raven", () => {
         send(marker + " employee one", true).then((first) => {
             checkReply(first, fixture.channel);
             showUser(1, channel());
+            message(first.reply).scrollIntoView();
             message(first.reply).contains(modelReply).should("be.visible");
             openAction(first.reply, /^Reply$/);
             send(marker + " employee two").then((second) => {
