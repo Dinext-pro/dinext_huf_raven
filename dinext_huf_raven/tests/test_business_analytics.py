@@ -16,13 +16,12 @@ class TestBusinessAnalytics(unittest.TestCase):
         doc = Mock(name="private chart", file_name="chart.png")
         doc.name = "private-file"
         tables = {"records": (["label", "total"], [{"label": "A", "total": 2}, {"label": "B", "total": 4}])}
-        with patch.object(frappe, "get_doc", return_value=Mock(insert=Mock(return_value=doc))) as get_doc, \
-             patch.object(analytics.bridge, "add_artifact") as register:
+        with patch.object(analytics.bridge, "add_artifact", return_value=doc) as register:
             result = analytics._chart(tables, {"table": "records", "x": "label", "y": "total"})
         self.assertEqual(result["file_id"], "private-file")
-        self.assertEqual(get_doc.call_args.args[0]["is_private"], 1)
-        self.assertTrue(get_doc.call_args.args[0]["content"].startswith(b"\x89PNG\r\n\x1a\n"))
-        register.assert_called_once_with(doc)
+        filename, content = register.call_args.args
+        self.assertTrue(filename.endswith(".png"))
+        self.assertTrue(content.startswith(bytes.fromhex("89504e470d0a1a0a")))
 
     def test_projection_uses_permission_aware_read_for_sql_python_and_summary(self):
         source = {"records": {"doctype": "ToDo", "fields": ["value"], "filters": {"value": [">", 0]}}}

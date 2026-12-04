@@ -92,15 +92,11 @@ class TestBusiness(unittest.TestCase):
         self.assertTrue(result[0]["reqd"])
 
     def test_report_export_escapes_spreadsheet_formulas_and_uses_requesters_file(self):
-        doc = Mock()
-        with patch.object(frappe, "generate_hash", return_value="example"), patch.object(frappe, "get_doc", return_value=doc) as create:
+        with patch.object(frappe, "generate_hash", return_value="example"), patch.object(bridge, "add_artifact") as create:
             reports.export_report({"rows": [{"memo": "=7+1"}], "columns": [{"label": "Memo", "fieldname": "memo"}]}, "csv")
-        values = create.call_args.args[0]
-        self.assertIn("'=7+1", values["content"].decode("utf-8-sig"))
-        self.assertEqual(values["is_private"], 1)
-        self.assertNotIn("attached_to_doctype", values)
-        self.assertNotIn("owner", values)
-        doc.insert.assert_called_once_with()
+        filename, content = create.call_args.args
+        self.assertEqual(filename, "report-example.csv")
+        self.assertIn("'=7+1", content.decode("utf-8-sig"))
 
     def test_disclosure_repeats_the_read_and_honors_revocation_or_changed_contents(self):
         check = {"operation": "get_document", "parameters": {}, "fingerprint": fields.fingerprint({"data": "a"})}

@@ -22,7 +22,8 @@
   "huf_run",
   "huf_conversation",
   "reply_message",
-  "status_message"
+  "status_message",
+  "delivery_mode"
  ],
  "fields": [
   {
@@ -109,12 +110,20 @@
   {
    "fieldname": "reply_message",
    "fieldtype": "Data",
-   "label": "Reply Message"
+   "label": "Reply Message",
+   "search_index": 1
   },
   {
    "fieldname": "status_message",
    "fieldtype": "Data",
    "label": "Status Message"
+  },
+  {
+   "fieldname": "delivery_mode",
+   "fieldtype": "Select",
+   "label": "Delivery Mode",
+   "options": "\nText\nCard",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

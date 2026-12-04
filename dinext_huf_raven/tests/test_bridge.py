@@ -61,18 +61,27 @@ class TestRavenBridge(unittest.TestCase):
         self.assertNotIn("<script", rendered)
         self.assertIn("&lt;script&gt;", rendered)
 
-    def test_group_result_uses_dm_and_fixed_thread_notice(self):
-        event = frappe._dict(source_message="source", requester_user="employee", response="ERP secret")
+    def test_group_result_stays_in_original_channel_without_creating_a_dm(self):
         bot = Mock()
-        route = SimpleNamespace(bot=bot, direct=False, channel=frappe._dict(name="thread", is_thread=1))
-        with patch.object(delivery, "_private_target", return_value="private-dm"), \
-             patch.object(delivery, "_", side_effect=lambda value: value):
-            delivery.publish(event, route, [])
-        personal, notice = bot.send_message.call_args_list
-        self.assertEqual(personal.args[0], "private-dm")
-        self.assertIn("ERP secret", personal.kwargs["text"])
-        self.assertEqual(notice.args[0], "thread")
-        self.assertNotIn("ERP secret", notice.kwargs["text"])
+        event = frappe._dict(name="event", source_message="source", requester_user="employee", response="Hello")
+        for channel in ("channel", "thread"):
+            route = SimpleNamespace(bot=bot, direct=False, channel=frappe._dict(name=channel, is_thread=channel == "thread"))
+            with patch.object(delivery, "_private_target", return_value="private-dm", create=True), \
+                 patch.object(delivery, "_status_target", return_value="thread", create=True), \
+                 patch.object(delivery, "_", side_effect=lambda value: value):
+                reply, notice = delivery.publish(event, route, [])
+            bot.send_message.assert_called_once_with(channel, text="<p>Hello</p>")
+            self.assertIsNone(notice)
+            self.assertIsNotNone(reply)
+            bot.reset_mock()
+
+    def test_quote_and_forward_do_not_address_the_bot(self):
+        mention = '<span data-type="userMention" data-id="bot">@bot</span>'
+        message = frappe._dict(text="<blockquote>" + mention + "</blockquote>", mentions=[frappe._dict(user="bot")])
+        self.assertFalse(raven_context.mentions_bot(message, "bot"))
+        message.text = "<p>" + mention + "</p>"
+        message.is_forwarded = 1
+        self.assertFalse(raven_context.mentions_bot(message, "bot"))
 
     def test_recovery_reuses_huf_response(self):
         event = frappe._dict(name="event", huf_run="run")
@@ -113,6 +122,7 @@ class TestRavenBridge(unittest.TestCase):
              patch.object(bridge, "employee_context", return_value=nullcontext()), \
              patch.object(delivery, "authorize_event", return_value=Mock()), \
              patch.object(bridge, "check_disclosure", return_value=[]), \
+             patch.object(delivery, "lock_destination"), \
              patch.object(delivery, "publish", side_effect=RuntimeError("queue down")):
             with self.assertRaises(RuntimeError):
                 delivery.deliver_event("event")

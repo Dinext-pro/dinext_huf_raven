@@ -27,13 +27,13 @@ def is_human_message(message, user):
 
 
 def mentions_bot(message, bot_user):
-    if not message.text or not any(row.user == bot_user for row in message.mentions or []):
+    if message.is_forwarded or not message.text or not any(row.user == bot_user for row in message.mentions or []):
         return False
     # Raven populates child rows from the composer span. Require the span as
     # well because a File message with no caption skips Raven's HTML parser.
-    return BeautifulSoup(message.text, "html.parser").find(
-        "span", attrs={"data-type": "userMention", "data-id": bot_user}
-    ) is not None
+    soup = BeautifulSoup(message.text, "html.parser")
+    mentions = soup.find_all("span", attrs={"data-type": "userMention", "data-id": bot_user})
+    return any(not mention.find_parent(["blockquote", "pre", "code"]) for mention in mentions)
 
 
 def is_private_pair(channel, pair, members):
@@ -77,10 +77,11 @@ def check_channel(channel, user, bot_user, for_update=False):
             denied()
         return
     for participant in pair:
-        if not frappe.db.exists("Raven Channel Member", {"channel_id": channel.name, "user_id": participant}):
+        if not frappe.db.get_value("Raven Channel Member", {"channel_id": channel.name, "user_id": participant},
+                                   "name", for_update=for_update):
             denied()
-    if channel.workspace and not frappe.db.exists(
-        "Raven Workspace Member", {"workspace": channel.workspace, "user": user}
+    if channel.workspace and not frappe.db.get_value(
+        "Raven Workspace Member", {"workspace": channel.workspace, "user": user}, "name", for_update=for_update
     ):
         denied()
 
@@ -95,12 +96,17 @@ class Route:
     agent: object
     direct: bool
     files: list = field(default_factory=list)
+    context_messages: list = field(default_factory=list)
 
 
 def _bound_thread(message, channel, parent, bot, agent):
     filters = {"root_channel": parent.name, "raven_bot": bot.name, "agent": agent,
                "status": ["not in", ["Denied", "Failed", "Uncertain"]]}
     dialog = frappe.db.get_value(EVENT, {**filters, "source_message": channel.name}, "dialog_id")
+    if dialog:
+        return dialog
+    dialog = frappe.db.get_value(EVENT, {**filters, "channel_id": parent.name, "reply_message": channel.name,
+                                         "status": "Delivered"}, "dialog_id")
     if dialog:
         return dialog
     # A thread can also acquire its first explicit mention after its creation.
@@ -118,14 +124,13 @@ def route_message(message, settings):
     if not is_human_message(message, user) or not settings.enabled or not settings.agent or not settings.raven_bot:
         denied()
     channel = frappe.get_doc("Raven Channel", message.channel_id)
-    if not (channel.is_direct_message or channel.is_thread or message.mentions):
+    is_reply = bool(message.is_reply and message.linked_message and not message.is_forwarded)
+    if not (channel.is_direct_message or channel.is_thread or message.mentions or is_reply):
         denied()
     bot = frappe.get_doc("Raven Bot", settings.raven_bot)
     if bot.is_ai_bot or not bot.raven_user:
         denied()
     mentioned = mentions_bot(message, bot.raven_user)
-    if not (channel.is_direct_message or channel.is_thread or mentioned):
-        denied()
     if not frappe.db.exists("User", {"name": user, "enabled": 1}):
         denied()
     if not frappe.db.exists("Raven User", {"name": user, "user": user, "enabled": 1, "type": "User"}):
@@ -139,7 +144,22 @@ def route_message(message, settings):
     if not message.has_permission("read", user=user):
         denied()
     root = channel
+    context_messages = []
     dialog = channel.name if channel.is_direct_message else message.name
+    reply_dialog = None
+    if is_reply:
+        quoted = frappe.get_doc("Raven Message", message.linked_message)
+        if quoted.channel_id != channel.name or not quoted.has_permission("read"):
+            denied()
+        if quoted.is_bot_message and quoted.bot == bot.raven_user:
+            reply_dialog = frappe.db.get_value(EVENT, {"reply_message": quoted.name, "channel_id": channel.name,
+                "raven_bot": bot.name, "agent": settings.agent, "status": "Delivered"}, "dialog_id")
+            if reply_dialog:
+                context_messages.append(quoted)
+                if not channel.is_direct_message:
+                    dialog = reply_dialog
+    if not (channel.is_direct_message or channel.is_thread or mentioned or reply_dialog):
+        denied()
     if channel.is_thread:
         origin = frappe.get_doc("Raven Message", channel.name)
         if not origin.is_thread or channel.channel_name != origin.name or not origin.has_permission("read", user=user):
@@ -149,9 +169,17 @@ def route_message(message, settings):
             denied()
         check_channel(root, user, bot.raven_user)
         bound = _bound_thread(message, channel, root, bot, settings.agent)
-        if not (bound or mentioned):
+        if not (bound or mentioned or reply_dialog or root.is_direct_message):
             denied()
-        dialog = bound or channel.name
+        dialog = "thread:" + channel.name
+        context_messages.insert(0, origin)
+        if origin.is_bot_message and origin.bot == bot.raven_user:
+            source = frappe.db.get_value(EVENT, {"reply_message": origin.name, "channel_id": root.name,
+                "raven_bot": bot.name, "agent": settings.agent, "status": "Delivered"}, "source_message")
+            if source:
+                parent = frappe.get_doc("Raven Message", source)
+                if parent.channel_id == root.name and parent.has_permission("read"):
+                    context_messages.insert(0, parent)
 
     from huf.ai.agent_access import TRIGGER_DIRECT_API, resolve_run_identity_and_authorize
 
@@ -159,7 +187,8 @@ def route_message(message, settings):
     identity = resolve_run_identity_and_authorize(agent, TRIGGER_DIRECT_API, {"user": user})
     if agent.disabled or not identity.authorized or identity.run_as_user != user:
         denied()
-    return Route(message, channel, root.name, dialog, bot, agent, bool(channel.is_direct_message))
+    return Route(message, channel, root.name, dialog, bot, agent, bool(channel.is_direct_message),
+                 context_messages=context_messages)
 
 
 def _attached_file(message, user):
@@ -180,12 +209,16 @@ def _attached_file(message, user):
     }
 
 
-def source_digest(route):
+def source_digest(route, include_context=True):
     # A thread flag, reactions and read receipts change independently of the prompt.
     data = [
         route.message.content, route.message.message_type, route.message.link_doctype,
         route.message.link_document, route.files,
     ]
+    if include_context and route.context_messages:
+        # Keep the digest stable for existing conversations that have no linked ERP context.
+        data.append([(m.name, m.content, m.link_doctype, m.link_document) if m.link_doctype or m.link_document
+                     else (m.name, m.content) for m in route.context_messages])
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -195,14 +228,18 @@ def authorize_event(event):
         denied()
     message = frappe.get_doc("Raven Message", event.source_message)
     route = route_message(message, frappe.get_single("Dinext AI Settings"))
+    checks = json.loads(event.access_checks or "{}")
+    if not checks.get("route_version") and route.channel.is_thread and event.dialog_id == route.channel.name:
+        route.dialog_id = event.dialog_id
     if (event.channel_id, event.root_channel, event.dialog_id, event.raven_bot, event.agent) != (
         route.channel.name, route.root_channel, route.dialog_id, route.bot.name, route.agent.name,
     ):
         denied()
-    if message.link_doctype or message.link_document:
-        if not (message.link_doctype and message.link_document):
-            denied()
-        frappe.get_doc(message.link_doctype, message.link_document).check_permission("read")
+    for source in (message, *route.context_messages):
+        if source.link_doctype or source.link_document:
+            if not (source.link_doctype and source.link_document):
+                denied()
+            frappe.get_doc(source.link_doctype, source.link_document).check_permission("read")
     parts = json.loads(event.source_parts or "[]")
     if message.message_type in FILE_TYPES and message.name not in parts:
         parts.append(message.name)
@@ -214,7 +251,6 @@ def authorize_event(event):
         ):
             denied()
         route.files.append(_attached_file(part, event.requester_user))
-    checks = json.loads(event.access_checks or "{}")
-    if checks.get("source") and checks["source"] != source_digest(route):
+    if checks.get("source") and checks["source"] != source_digest(route, include_context=bool(checks.get("route_version"))):
         denied()
     return route

@@ -216,6 +216,7 @@ def generate_report(report_name, filters=None, limit=50, start=0, format="json",
 
 def export_report(result, format):
     from openpyxl import Workbook
+    from dinext_huf_raven.bridge import add_artifact
 
     def safe(value):
         if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
@@ -240,4 +241,4 @@ def export_report(result, format):
         content = buffer.getvalue()
         extension = "xlsx"
     filename = f"report-{frappe.generate_hash(length=16)}.{extension}"
-    return frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1, "content": content}).insert()
+    return add_artifact(filename, content)

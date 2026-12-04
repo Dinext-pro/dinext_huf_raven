@@ -9,6 +9,8 @@
   "enabled",
   "raven_bot",
   "agent",
+  "enable_dictation",
+  "dictation_agent",
   "provider_details",
   "yandex_folder_id",
   "yandex_account_id",
@@ -32,6 +34,20 @@
    "fieldtype": "Link",
    "label": "Agent",
    "options": "Agent"
+  },
+  {
+   "default": "0",
+   "fieldname": "enable_dictation",
+   "fieldtype": "Check",
+   "label": "Enable Raven Dictation"
+  },
+  {
+   "fieldname": "dictation_agent",
+   "fieldtype": "Link",
+   "label": "Dictation Agent",
+   "options": "Agent",
+   "depends_on": "enable_dictation",
+   "description": "Defaults to the Raven agent. Select its speech model in Huf."
   },
   {
    "fieldname": "provider_details",

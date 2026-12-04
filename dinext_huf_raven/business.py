@@ -238,6 +238,27 @@ def _run(operation, parameters, *, replay):
     return func(**params)
 
 
+def record_sources(operation, params, result):
+    """Keep record IDs and hashes of scalar fields actually returned, without storing their values."""
+    if operation == "get_document":
+        rows = [result.get("document", {})]
+    elif operation in {"list_documents", "search_documents", "search_doctype"}:
+        rows = result.get("rows", [])
+    else:
+        return []
+    sources = []
+    for row in rows:
+        dt = params.get("doctype") or row.get("doctype")
+        name = params.get("name") if operation == "get_document" else row.get("name")
+        if not dt or not name or dt == "DocType":
+            continue
+        fields = {key: fingerprint(value) for key, value in row.items()
+                  if key != "doctype" and not isinstance(value, (list, dict))}
+        if fields:
+            sources.append({"doctype": dt, "name": name, "fields": fields})
+    return sources
+
+
 def query(operation, parameters=None, **runtime):
     from dinext_huf_raven import bridge
 
@@ -246,10 +267,13 @@ def query(operation, parameters=None, **runtime):
         deny()
     params = mapping(parameters)
     result = _run(operation, params, replay=False)
-    bridge.track_business_read({"operation": operation, "parameters": params, "fingerprint": fingerprint(result)})
+    check = {"operation": operation, "parameters": params, "fingerprint": fingerprint(result)}
+    sources = record_sources(operation, params, result)
+    if sources:
+        check["records"] = sources
+    bridge.track_business_read(check)
     if operation == "generate_report" and params.get("format", "json") != "json" and result["status"] == "Completed":
         file_doc = business_reports.export_report(result, params["format"])
-        bridge.add_artifact(file_doc)
         return {"status": "Completed", "file_name": file_doc.file_name, "file_id": file_doc.name,
                 "rows": len(result["rows"]), "next_start": result["next_start"]}
     return json.loads(canonical(result))

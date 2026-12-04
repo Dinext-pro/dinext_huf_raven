@@ -26,13 +26,15 @@ Bring the business tools previously used through Frappe Assistant Core (FAC) int
 
 ## Use the assistant
 
-Send a direct message to the configured Raven bot, or mention it in a channel. Continue in the thread created for the request. In a channel or thread, Raven shows a short acknowledgement and the bot delivers the answer and downloadable results in a private conversation with the requester. Each user's history is scoped to their conversation. The app starts a fresh Huf conversation if the user loses access to a previous input or if the bounded history has expired.
+Mention the bot in a channel or send it a direct message. Use Raven **Reply** on the bot’s response or open a thread under the request or response. A thread accepts follow-ups without another mention. The bot answers in the same conversation. Huf keeps each employee’s history separate across conversations.
 
-When the assistant proposes an ERP change, its private message describes the change and includes commands to confirm or reject it. Copy the relevant command into that conversation. The app checks permissions and the current record version again before applying the change. Confirmation codes expire and apply to one proposal.
+ERP results and files appear in a card. Opening the card or downloading a file checks the reader’s current permissions. Search, quotes and notifications contain only the card title. The requester selects **Confirm** or **Decline** on a proposal. Before applying it, the worker checks the requester’s permissions and the document version. Earlier proposals with DM commands remain valid in their original DM until expiry.
+
+The microphone adds a transcript to the original draft, preserving typed text and mentions. Edit it before pressing **Send**. Enable dictation in **Dinext AI Settings** and select the speech model on the Huf agent. An optional **Dictation Agent** can supply a different model. Text chat remains available during a speech-provider outage.
 
 ## Install on Frappe 15
 
-Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. The integration was developed on `feat/dinext_ai`. For the Frappe 15 installation, use Huf commit `ea6b0df3fb55e73376e1e1471b34ccb94750766e` from the fork's `dinext/main/develop` branch. Clone the apps into the bench's `apps` directory.
+Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. In the bench `apps` directory, check out Raven, Huf and this integration on `feat/dinext_ai` from Dinext-pro. Use `dinext/main/v15` from `Dinext-pro/dinext_platform` for the managed File API used by protected reports and charts.
 
 From the bench root, prepare the Huf installation view and install both Python packages.
 
@@ -50,6 +52,7 @@ bench --site localhost clear-cache
 bench --site localhost install-app huf
 bench --site localhost install-app dinext_huf_raven
 (cd apps/huf/frontend && npm ci && npm run build)
+bench build --app raven
 bench build --app dinext_huf_raven
 bench --site localhost migrate
 bench --site localhost clear-cache
@@ -66,29 +69,31 @@ bench --site localhost execute dinext_huf_raven.setup.activate \
 
 For Yandex AI Studio, run `scripts/configure_yandex.py` with the bench Python, the selected `--cloud-id`, `--folder-id` and `--site localhost`. The configured YC profile needs permission to manage the folder's service accounts, role bindings and API keys. The script scopes the account to `ai.languageModels.user` in the folder, creates a language-model API key and stores it in the Huf password field. It registers the model as `openai/gpt://<folder>/<model>` for the OpenAI-compatible API. The default model path is `yandexgpt/latest`. [Yandex Cloud model configuration](https://yandex.cloud/en/docs/tutorials/serverless/create-ai-agent-function)
 
+For Yandex SpeechKit, configure a separate Huf AI Provider with the base URL `https://stt.api.cloud.yandex.net` and a key scoped to `yc.ai.speechkitStt.execute`. The service account needs the folder role `ai.speechkit-stt.user`. Set the site option `yandex_speechkit_folder_id`, register AI Model `yandex-speechkit/general` under this provider and select it in the agent STT Model field. Clients using another supported provider can select their model there.
+
 ## FAC capabilities
 
 | Need | Raven and Huf |
 | --- | --- |
 | Discover records and metadata | DocType and field discovery, document lists and reads, global and DocType search, link lookups |
-| Change an ERP record | Create, update, delete, submit, cancel and apply workflow transitions after a private confirmation |
+| Change an ERP record | Create, update, delete, submit, cancel and apply workflow transitions after confirmation in the original conversation |
 | Find approvals and run reports | Current user's pending workflow actions, report filters and runs, CSV and XLSX report exports |
-| Analyze business data | Bounded SQL queries and Python DataFrame operations over permission-filtered projections, with the selected record window in the result. PNG charts arrive in the private conversation |
+| Analyze business data | Bounded SQL queries and Python DataFrame operations over permission-filtered projections, with the selected record window in the result. PNG charts are available in the permission-checked card |
 | Read attachments | Text, CSV and Office documents, PDF text and tables, and image OCR when Tesseract is installed |
 | Work with dashboards | Read permitted dashboards and propose persistent Frappe dashboard and chart changes |
 | Reuse instructions | Read permitted Huf skills and prompt templates with named substitutions. Register packaged tool handlers in Huf |
 
 ## Verify on localhost
 
-The acceptance fixture uses two synthetic users and Huf's deterministic test provider. It checks a private chat, a mention and thread, a single reply after repeated delivery, permission changes and confirmed changes to ERP records. Run the fixture while Raven push notifications are disabled on the development site.
+The default browser suite uses Huf’s deterministic test provider. Run it separately from the corporate suite because the fixture temporarily selects its own bot and agent.
 
 ```sh
 bench --site localhost execute dinext_huf_raven.tests.acceptance.run
 bench --site localhost run-ui-tests dinext_huf_raven --headless --browser electron
 ```
 
-After provisioning Yandex access, run the same private-chat check with the registered corporate model.
+The corporate suite uses YandexGPT, SpeechKit and ordinary bench workers on localhost in the QA channel for project `QA-AI-FA85F4EA`. It checks the actual record and restores `TASK-2026-00453`.
 
 ```sh
-bench --site localhost execute dinext_huf_raven.tests.acceptance.run_corporate --kwargs '{"model":"MODEL_ID"}'
+DINEXT_RAVEN_CORPORATE=1 bench --site localhost run-ui-tests dinext_huf_raven --headless --browser electron
 ```

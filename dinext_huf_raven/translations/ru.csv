@@ -25,3 +25,11 @@ The outcome requires verification by an administrator.,Результат дол
 This proposal is pending.,Предложение ждёт решения.
 Supply the required report filters: {0}.,Заполните обязательные фильтры отчёта {0}.
 "This file format, size or content could not be processed.","Не удалось обработать файл из-за его формата, размера или содержимого."
+Assistant response,Ответ ассистента
+Review the proposed change.,Проверьте предложенное изменение.
+Proposed change,Предложенное изменение
+Earlier Raven messages,Предыдущие сообщения Raven
+Current message,Текущее сообщение
+Enable Raven Dictation,Включить диктовку в Raven
+Dictation Agent,Агент для диктовки
+Use the buttons on this message to confirm or decline.,Подтвердите или отклоните предложение кнопкой в этом сообщении.

@@ -33,14 +33,17 @@ def _run_key(event):
 
 
 def _queue(method, event_name, queue, timeout):
-    try:
-        frappe.enqueue(
-            method, event_name=event_name, queue=queue, timeout=timeout, enqueue_after_commit=True,
-            job_id=f"{method}-{event_name}", deduplicate=True,
-        )
-    except (RedisError, frappe.QueueOverloaded):
-        # The scheduler can replay the durable outbox after Redis becomes available.
-        frappe.logger("dinext_huf_raven").warning("Queue unavailable for assistant event %s", event_name)
+    def publish():
+        try:
+            frappe.enqueue(
+                method, event_name=event_name, queue=queue, timeout=timeout,
+                job_id=f"{method}-{event_name}", deduplicate=True,
+            )
+        except (RedisError, frappe.QueueOverloaded):
+            # The committed event remains available to the ordinary scheduler.
+            frappe.logger("dinext_huf_raven").warning("Queue unavailable for assistant event %s", event_name)
+
+    frappe.db.after_commit.add(publish)
 
 
 def enqueue_delivery(event_name):
@@ -82,7 +85,7 @@ def on_message(doc, method=None):
         "doctype": EVENT, "source_message": doc.name, "requester_user": doc.owner,
         "channel_id": doc.channel_id, "root_channel": route.root_channel, "dialog_id": route.dialog_id,
         "raven_bot": route.bot.name, "agent": route.agent.name, "source_parts": json.dumps(parts),
-        "status": "Pending",
+        "status": "Pending", "access_checks": json.dumps({"route_version": 2}),
     })
     frappe.db.savepoint("dinext_ai_register")
     try:
@@ -159,15 +162,24 @@ def track_business_read(check):
 def _private_file(name, requester):
     doc = frappe.get_doc("File", name)
     if not (doc.is_private and doc.owner == requester and local_file_url(doc.file_url)
-            and doc.file_url.startswith("/private/files/") and doc.has_permission("read")):
+            and doc.file_url.startswith("/private/files/")):
+        denied()
+    if doc.attached_to_doctype == EVENT:
+        if not doc.attached_to_name or doc.attached_to_name != frappe.flags.get("dinext_ai_event"):
+            denied()
+    elif not doc.has_permission("read"):
         denied()
     return doc
 
 
-def add_artifact(file_doc):
-    """Register a generated employee-owned private file for deterministic DM delivery."""
-    doc = _private_file(file_doc.name, frappe.session.user)
+def add_artifact(filename, content):
+    """Store a generated result exclusively behind its permission-checked Raven card."""
+    from frappe.core.doctype.file.file import insert_managed_file
+
+    event = current_event()
+    doc = insert_managed_file(filename=filename, content=content, attached_to_doctype=EVENT, attached_to_name=event.name)
     _append_check("artifacts", doc.name)
+    return doc
 
 
 def _check_reads(event):
@@ -249,6 +261,11 @@ def _conversation(event):
 
 def _prompt(route):
     text = route.message.content or ""
+    if route.context_messages:
+        # These are the readable Raven messages the user explicitly replied to, not another user's Huf memory.
+        context = [m.content[:3000] for m in route.context_messages if m.content]
+        if context:
+            text = _("Earlier Raven messages") + "\n" + "\n".join(context) + "\n\n" + _("Current message") + "\n" + text
     if route.files:
         files = [{"file_id": item["file_id"], "name": item["file_name"]} for item in route.files]
         text += "\n\n" + _("Attached files (use dinext_extract_file for document text)") + "\n" + json.dumps(files, ensure_ascii=False)
@@ -305,7 +322,8 @@ def _execute(event):
     if not agent.persist_conversation:
         denied()
     checks = json.loads(event.access_checks or "{}")
-    checks["source"] = source_digest(route)
+    checks["source"] = source_digest(route, include_context=bool(checks.get("route_version")))
+    checks["linked_document"] = any(m.link_document for m in (route.message, *route.context_messages))
     _update(event, status="Running", access_checks=json.dumps(checks))
     # A confirmation may roll back a rejected ERP operation independently of the ingress claim.
     frappe.db.commit()
@@ -396,6 +414,9 @@ def recover():
     """Requeue pending runs and committed replies independently after a worker/broker restart."""
     if not frappe.get_single("Dinext AI Settings").enabled:
         return
+    from dinext_huf_raven.actions import recover_decisions
+
+    recover_decisions()
     for status in ("Pending", "Running", "Ready", "Failed", "Uncertain"):
         filters = {"status": status}
         if status == "Running":

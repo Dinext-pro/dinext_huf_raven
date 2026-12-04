@@ -110,9 +110,7 @@ def _chart(tables, expression):
     axes.set_ylabel(y, parse_math=False)
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png", dpi=135)
-    doc = frappe.get_doc({"doctype": "File", "file_name": f"chart-{frappe.generate_hash(length=16)}.png",
-                          "is_private": 1, "content": buffer.getvalue()}).insert()
-    bridge.add_artifact(doc)
+    doc = bridge.add_artifact(f"chart-{frappe.generate_hash(length=16)}.png", buffer.getvalue())
     return {"file_id": doc.name, "file_name": doc.file_name, "rows": len(rows)}
 
 

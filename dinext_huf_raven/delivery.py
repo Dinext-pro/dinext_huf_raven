@@ -1,4 +1,4 @@
-"""Private result delivery from a committed assistant event."""
+"""Deliver a committed assistant event to the originating Raven conversation."""
 
 import re
 from html import escape
@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 
 from dinext_huf_raven import bridge
-from dinext_huf_raven.raven_context import EVENT, authorize_event, check_channel, denied
+from dinext_huf_raven.raven_context import EVENT, authorize_event, check_channel
 
 
 _MARKDOWN_LINK = re.compile(r"\[([^\]\n]{1,250})\]\((/app/[^\s()<>]+)\)")
@@ -39,39 +39,39 @@ def response_html(response, files):
     return body
 
 
-def _private_target(event, route):
-    name = route.channel.name if route.direct else route.bot.create_direct_message_channel(event.requester_user)
-    channel = frappe.get_doc("Raven Channel", name, for_update=True)
-    if not channel.is_direct_message:
-        denied()
-    check_channel(channel, event.requester_user, route.bot.raven_user, for_update=True)
-    return name
+def _protected(event):
+    """A later turn can reuse protected information from the employee's Huf history."""
+    import json
 
+    def has_private_inputs(turn):
+        checks = json.loads(turn.access_checks or "{}")
+        return bool(checks.get("reads") or checks.get("artifacts") or checks.get("linked_document")
+                    or json.loads(turn.source_parts or "[]") or (checks.get("source") and "linked_document" not in checks))
 
-def _status_target(event, route):
-    if route.channel.is_thread:
-        return route.channel.name
-    # A top-level mention becomes a Raven thread. Lock its source before testing
-    # for an existing channel, including one opened manually by the employee.
-    from raven.api.threads import create_thread
-
-    source = frappe.get_doc("Raven Message", event.source_message, for_update=True)
-    if not frappe.db.exists("Raven Channel", {"name": source.name, "is_thread": 1}):
-        create_thread(source.name)
-    channel = frappe.get_doc("Raven Channel", source.name)
-    check_channel(channel, event.requester_user, route.bot.raven_user)
-    return channel.name
+    if has_private_inputs(event):
+        return True
+    if not event.huf_conversation:
+        return False
+    earlier = frappe.get_all(EVENT, filters={"huf_conversation": event.huf_conversation, "creation": ["<=", event.creation]},
+                             fields=["source_parts", "access_checks"], limit=bridge.MAX_HISTORY_EVENTS + 2)
+    return len(earlier) > bridge.MAX_HISTORY_EVENTS or any(has_private_inputs(turn) for turn in earlier)
 
 
 def publish(event, route, files):
-    """Return both Raven receipts; the caller records them in this same transaction."""
-    target = _private_target(event, route)
-    notice_target = None if route.direct else _status_target(event, route)
-    reply = route.bot.send_message(target, text=response_html(event.response, files))
-    notice = None
-    if notice_target:
-        notice = route.bot.send_message(notice_target, text=escape(_("I replied in your direct chat.")))
-    return reply, notice
+    """Publish one message at the source. Only a neutral placeholder enters shared Raven storage for cards."""
+    statuses = {"Failed": _("The assistant could not complete this request."),
+                "Uncertain": _("The request needs review before it can be repeated.")}
+    protected = event.status not in statuses and (bool(files) or _protected(event))
+    event.delivery_mode = "Card" if protected else "Text"
+    text = _("Assistant response") if protected else statuses.get(event.status, event.response)
+    return route.bot.send_message(route.channel.name, text=response_html(text, [])), None
+
+
+def lock_destination(event, route):
+    # Disclosure replay may take time. Lock the latest member/channel rows before publishing.
+    for name in dict.fromkeys((route.root_channel, route.channel.name)):
+        channel = frappe.get_doc("Raven Channel", name, for_update=True)
+        check_channel(channel, event.requester_user, route.bot.raven_user, for_update=True)
 
 
 def deliver_event(event_name):
@@ -87,9 +87,10 @@ def deliver_event(event_name):
         with bridge.employee_context(event.requester_user):
             route = authorize_event(event)
             files = bridge.check_disclosure(event) if event.status == "Ready" else []
+            lock_destination(event, route)
             reply, notice = publish(event, route, files)
             frappe.db.set_value(EVENT, event.name, {
-                "reply_message": reply, "status_message": notice,
+                "reply_message": reply, "status_message": notice, "delivery_mode": event.delivery_mode,
                 "status": "Delivered" if event.status == "Ready" else event.status,
             })
     except (frappe.PermissionError, frappe.DoesNotExistError):
