@@ -343,7 +343,7 @@ def _browser_request(state, request):
     if request["command"] == "fixture":
         raven_user = frappe.db.get_value("Raven Bot", state.bot, "raven_user")
         return {
-            **{key: state[key] for key in ("workspace", "channel", "dms", "tag", "task", "subject", "proposed_subject", "delete_task")},
+            **{key: state[key] for key in ("workspace", "channel", "dms", "tag", "task", "project", "subject", "proposed_subject", "delete_task")},
             "corporate": bool(state.corporate),
             "language": frappe.db.get_value("User", state.users[0], "language"),
             "bot": raven_user,
@@ -400,7 +400,9 @@ def _browser_request(state, request):
             source = frappe.db.get_value("Raven Message", {
                 "owner": state.users[0], "content": text, "channel_id": state.dms[0],
             })
-        event_id = frappe.db.get_value(EVENT, {"agent": state.agent, "source_message": source}) if source else None
+        event_id = frappe.db.get_value(EVENT, {
+            "agent": state.agent, "source_message": source, "requester_user": ["in", state.users],
+        }) if source else None
         if event_id:
             event = frappe.get_doc(EVENT, event_id)
             if event.status in ("Denied", "Failed", "Uncertain"):
@@ -409,10 +411,15 @@ def _browser_request(state, request):
                 message = frappe.get_doc("Raven Message", event.reply_message)
                 provider, status = frappe.db.get_value("Agent Run", event.huf_run, ["provider", "status"])
                 action_ids = frappe.get_all("Dinext AI Action", filters={"source_event": event.name}, pluck="name")
-                return {"source": source, "reply": message.name, "notice": event.status_message, "actions": action_ids,
+                receipt = {"source": source, "reply": message.name, "notice": event.status_message, "actions": action_ids,
                         "run": event.huf_run, "conversation": event.huf_conversation, "replyChannel": message.channel_id,
                         "sharedContent": message.content, "runProvider": provider, "runStatus": status,
                         "quoted": frappe.db.get_value("Raven Message", source, "linked_message")}
+                if state.corporate:
+                    from dinext_huf_raven.tests.corporate_acceptance import query_proof
+
+                    receipt["queryRead"] = query_proof(state, event)
+                return receipt
         time.sleep(0.5)
     raise RuntimeError("Timed out waiting for a committed Raven reply from the local queues.")
 

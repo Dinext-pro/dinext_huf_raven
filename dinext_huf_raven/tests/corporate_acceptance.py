@@ -42,7 +42,7 @@ def fixture(model=None):
         tag = secrets.token_hex(10)
         state = frappe._dict(
             users=[f"ai-qa-{tag}-{i}@example.invalid" for i in (1, 2)],
-            tag=tag, workspace=WORKSPACE, channel=CHANNEL, task=TASK, subject=task.subject,
+            tag=tag, workspace=WORKSPACE, channel=CHANNEL, task=TASK, project=task.project, subject=task.subject,
             proposed_subject=f"Browser acceptance {tag}", bot=bot.name, agent=agent.name,
             password=secrets.token_urlsafe(30), corporate=True,
         )
@@ -165,3 +165,18 @@ def _cleanup(state):
     for user in state.users:
         acceptance._delete_users(frappe._dict(users=[user]))
         frappe.db.commit()
+
+
+def query_proof(state, event):
+    for call in frappe.get_all("Agent Tool Call", filters={
+        "agent_run": event.huf_run, "tool": "dinext_query", "status": "Completed",
+    }, fields=["tool_args", "tool_result"]):
+        arguments = frappe.parse_json(call.tool_args)
+        result = frappe.parse_json(call.tool_result)
+        parameters = arguments.get("parameters") or {}
+        if (arguments.get("operation") == "get_document"
+                and parameters.get("doctype") == result.get("doctype") == "Task"
+                and parameters.get("name") == state.task):
+            document = result.get("document", {})
+            return {"project": document.get("project"), "subject": document.get("subject")}
+    return None

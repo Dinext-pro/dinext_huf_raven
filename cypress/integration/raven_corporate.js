@@ -8,7 +8,15 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     const channel = () => "/raven/" + part(fixture.workspace) + "/" + part(fixture.channel);
     const card = "[data-testid=raven-message-card]";
     const confirm = "[data-testid=raven-action-confirm]";
-    const reject = "[data-testid=raven-action-reject]";
+    const cardFor = (event) => message(event.reply).find(card, { timeout: 120000 }).filter(":visible").first();
+    const decisionButton = (event, label) => cardFor(event).contains("button", label, { timeout: 120000 })
+        .should("be.visible").and("be.enabled");
+    const checkOffer = (event, expected) => cy.call(endpoint + "get_message_card", { message_id: event.reply }).then((view) => {
+        expect(event.actions).to.have.length(1);
+        const offered = view.actions.find((action) => action.id === event.actions[0]);
+        expect(offered).to.include({ status: "Pending", can_decide: true });
+        expect(JSON.parse(offered.details)).to.deep.include(expected);
+    });
 
     const ask = (prompt) => {
         editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
@@ -32,18 +40,30 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
     it("shows only permitted ERP data to employees reading the same response", () => {
         cy.login(0);
         cy.visit(channel());
-        const query = { operation: "get_document", parameters: { doctype: "Task", name: fixture.task, fields: ["subject"] } };
-        ask("Вызови dinext_query с параметрами " + JSON.stringify(query) + " и назови точную тему задачи.").then((event) => {
-            message(event.reply).find(card).contains(fixture.subject).should("be.visible");
-            expect(event.sharedContent).not.to.include(fixture.subject);
-            cy.login(1);
-            cy.visit(channel());
-            message(event.reply).should("be.visible").and("not.contain.text", fixture.subject);
-            message(event.reply).find(confirm).should("not.exist");
-            message(event.reply).rightclick();
-            cy.contains(actions, /^Reply$/).filter(":visible").last().click();
-            cy.contains("Assistant response").should("be.visible");
-            editor().closest("form").should("not.contain.text", fixture.subject);
+        const query = { operation: "get_document", parameters: { doctype: "Task", name: fixture.task, fields: ["project", "subject"] } };
+        ask("Вызови dinext_query с параметрами " + JSON.stringify(query) + " и верни точный код проекта и тему задачи.").then((event) => {
+            expect(event.queryRead).to.deep.equal({ project: fixture.project, subject: fixture.subject });
+            expect(event.sharedContent).not.to.include(fixture.project).and.not.to.include(fixture.subject);
+            cy.call(endpoint + "get_message_card", { message_id: event.reply }).then((view) => {
+                expect(view.text).to.include(fixture.project);
+                expect(view.records.some((record) => record.doctype === "Task"
+                    && record.fields.project === fixture.project && record.fields.subject === fixture.subject)).to.equal(true);
+            });
+            message(event.reply).find(card).should("be.visible").and("contain.text", fixture.project)
+                .and("contain.text", fixture.subject)
+                .invoke("text").then((visibleText) => {
+                    const protectedText = visibleText.trim();
+                    cy.login(1);
+                    cy.visit(channel());
+                    message(event.reply).should("be.visible").and("not.contain.text", fixture.project)
+                        .and("not.contain.text", fixture.subject).and("not.contain.text", protectedText);
+                    message(event.reply).find(confirm).should("not.exist");
+                    message(event.reply).rightclick();
+                    cy.contains(actions, /^Reply$/).filter(":visible").last().click();
+                    editor().closest("form").should("contain.text", "Assistant response")
+                        .and("not.contain.text", fixture.project).and("not.contain.text", fixture.subject)
+                        .and("not.contain.text", protectedText);
+                });
         });
     });
 
@@ -54,7 +74,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
             values: { subject: fixture.proposed_subject } };
         const proposal = "Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.";
         ask(proposal).then((event) => {
-            message(event.reply).find(reject).should("be.enabled").click();
+            checkOffer(event, change);
+            decisionButton(event, /^Decline$/).click();
             cy.task("assistantActionStatus", event.actions[0]).should("eq", "Rejected");
             cy.reload();
             message(event.reply).find(confirm).should("not.exist");
@@ -63,7 +84,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         ask(proposal).then((event) => {
             cy.task("assistantTaskSubject").should("eq", fixture.subject);
             cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("decision");
-            message(event.reply).find(confirm).should("be.enabled").click();
+            checkOffer(event, change);
+            decisionButton(event, /^Confirm$/).click();
             cy.wait("@decision").then(({ request, response }) => {
                 expect(response.statusCode).to.equal(200);
                 cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
@@ -82,8 +104,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         const description = "Concurrent decision QA " + fixture.tag;
         const change = { operation: "update", doctype: "Task", name: fixture.delete_task, values: { description } };
         ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
-            expect(event.actions).to.have.length(1);
-            message(event.reply).find(confirm).should("be.enabled");
+            checkOffer(event, change);
+            decisionButton(event, /^Confirm$/);
             cy.task("assistantRaceTaskDescription").should("eq", "");
             const payload = { message_id: event.reply, action_id: event.actions[0] };
             const responses = cy.window().then((win) => Promise.all(["confirm", "reject"].map(async (decision) => {
@@ -122,7 +144,8 @@ runCorporate("Corporate assistant in the localhost QA channel", () => {
         ask("Вызови dinext_propose с точными параметрами " + JSON.stringify(change) + " для подтверждения.").then((event) => {
             cy.task("assistantDeleteTaskExists").should("eq", true);
             cy.intercept("POST", "**/api/method/" + endpoint + "decide_message_action").as("deletion");
-            message(event.reply).find(confirm).should("be.enabled").click();
+            checkOffer(event, change);
+            decisionButton(event, /^Confirm$/).click();
             cy.wait("@deletion").then(({ request, response }) => {
                 expect(response.statusCode).to.equal(200);
                 cy.task("assistantActionStatus", event.actions[0]).should("eq", "Applied");
