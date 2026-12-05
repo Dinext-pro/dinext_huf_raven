@@ -116,7 +116,7 @@ def _recover(path):
 
 
 def _retry_cleanup(state):
-    deadline = time.monotonic() + 45
+    deadline = None
     delay = 0.5
     while True:
         try:
@@ -124,10 +124,15 @@ def _retry_cleanup(state):
             return
         except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
             frappe.db.rollback()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            now = time.monotonic()
+            if deadline is None:
+                # A single InnoDB lock wait can outlast the retry window.
+                deadline = now + 45
+            if now + delay >= deadline:
                 raise
-            time.sleep(min(delay, remaining))
+            time.sleep(delay)
+            if time.monotonic() >= deadline:
+                raise
             delay = min(delay * 2, 5)
 
 
