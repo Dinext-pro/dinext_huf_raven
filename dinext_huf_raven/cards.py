@@ -157,6 +157,7 @@ def _view(event):
     complete = True
     decision_context_visible = True
     original_readable = False
+    original_checks = {}
     try:
         turns = _turns(event)
     except READ_ERRORS:
@@ -167,6 +168,7 @@ def _view(event):
             checks = json.loads(turn.access_checks or "{}")
             if turn.name == event.name:
                 original_readable = True
+                original_checks = checks
                 for check in checks.get("reads", []):
                     result["records"].extend(project_records(check.get("records", [])))
             if not _reads(turn, checks, include_decisions=False):
@@ -182,12 +184,14 @@ def _view(event):
     if original_readable:
         result["actions"] = _action_rows(event, decision_context_visible)
     if complete and original_readable:
+        reads = original_checks.get("reads", [])
+        direct_lookup = reads and all(read.get("operation") == "get_document" for read in reads)
+        artifacts = original_checks.get("artifacts", [])
         if result["actions"]:
             result["text"] = _("Review the proposed change.")
-        else:
-            # Keep the permission-checked ERP values alongside the model’s explanation.
+        elif not direct_lookup and not artifacts:
             result["text"] = event.response or ""
-        for file_id in json.loads(event.access_checks or "{}").get("artifacts", []):
+        for file_id in artifacts:
             file = _artifact(event, file_id)
             args = urlencode({"message_id": event.reply_message, "file_id": file.name})
             result["files"].append({"name": file.file_name, "url": "/api/method/dinext_huf_raven.cards.download?" + args})

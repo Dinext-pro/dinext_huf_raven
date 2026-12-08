@@ -36,7 +36,7 @@ class TestCardViews(unittest.TestCase):
         access = self.patch(cards, "checked_doc", return_value=row)
         self.patch(cards, "visible_fields", return_value={"subject": frappe._dict(fieldtype="Data")})
         full = cards.get_message_card("receipt")
-        self.assertEqual(full["text"], "CONFIDENTIAL")
+        self.assertEqual(full["text"], "")
         self.assertEqual(full["records"][0]["fields"]["subject"], "Allowed")
         check.return_value = False
         partial = cards.get_message_card("receipt")
@@ -44,6 +44,12 @@ class TestCardViews(unittest.TestCase):
         self.assertEqual(partial["records"][0]["fields"], {"name": "T", "subject": "Allowed"})
         access.side_effect = frappe.PermissionError
         self.assertEqual(cards.get_message_card("receipt")["records"], [])
+
+    def test_card_without_authoritative_result_keeps_the_explanation(self):
+        self.event.access_checks = '{"reads":[{"operation":"get_pending_approvals"}]}'
+        self.patch(business, "recheck_disclosure", return_value=True)
+
+        self.assertEqual(cards.get_message_card("receipt")["text"], self.event.response)
 
     def test_revocation_on_an_earlier_turn_hides_free_text_on_reopen(self):
         earlier = frappe._dict(self.event, name="previous", access_checks='{"reads":[{"operation":"get_document"}]}')
@@ -54,11 +60,16 @@ class TestCardViews(unittest.TestCase):
         self.assertEqual(cards.get_message_card("receipt")["files"], [])
 
     def test_old_download_link_is_checked_again_and_raw_file_is_private(self):
-        self.event.access_checks = '{"artifacts":["file"],"reads":[{"operation":"get_document"}]}'
+        self.event.response = "[Open chart](data:image/png;base64,bogus)"
+        self.event.access_checks = '{"artifacts":["file"],"reads":[{"operation":"list_documents"}]}'
         check = self.patch(business, "recheck_disclosure", return_value=True)
         file = frappe._dict(name="file", file_name="chart.png", attached_to_doctype=raven_context.EVENT)
         self.patch(cards, "_artifact", return_value=file)
-        self.assertIn("file_id=file", cards.get_message_card("receipt")["files"][0]["url"])
+        view = cards.get_message_card("receipt")
+        self.assertEqual(view["text"], "")
+        self.assertEqual(view["files"], [
+            {"name": "chart.png", "url": "/api/method/dinext_huf_raven.cards.download?message_id=receipt&file_id=file"},
+        ])
         check.return_value = False
         with self.assertRaises(frappe.PermissionError):
             cards.download("receipt", "file")

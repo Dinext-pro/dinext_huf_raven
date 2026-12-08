@@ -20,6 +20,26 @@ class TestConversationBoundaries(unittest.TestCase):
             enqueue.assert_called_once()
             self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
 
+    def test_disabled_site_scheduler_uses_only_the_registered_recovery_job(self):
+        scheduled = frappe._dict(stopped=False, enqueue=Mock(return_value=True))
+        with patch.object(frappe, "conf", frappe._dict()), \
+             patch("frappe.utils.scheduler.is_scheduler_disabled", return_value=True), \
+             patch.object(frappe, "get_single", return_value=frappe._dict(enabled=True)), \
+             patch.object(frappe, "get_doc", return_value=scheduled) as get_job:
+            self.assertTrue(bridge.schedule_recovery())
+
+        get_job.assert_called_once_with("Scheduled Job Type", {"method": "dinext_huf_raven.bridge.recover"})
+        scheduled.enqueue.assert_called_once_with()
+
+    def test_recovery_tick_honors_scheduler_pause_and_normal_scheduler(self):
+        for config, scheduler_disabled in (({"pause_scheduler": 1}, True), ({}, False)):
+            with self.subTest(config=config), patch.object(frappe, "conf", frappe._dict(config)), \
+                 patch("frappe.utils.scheduler.is_scheduler_disabled", return_value=scheduler_disabled), \
+                 patch.object(frappe, "get_doc") as get_job:
+                self.assertFalse(bridge.schedule_recovery())
+                get_job.assert_not_called()
+
+
     def test_failed_sensitive_run_only_publishes_fixed_status(self):
         bot = Mock()
         route = frappe._dict(bot=bot, channel=frappe._dict(name="room"))

@@ -114,7 +114,7 @@ module.exports = {
             on("before:spec", closeFixture);
             const expectedTests = new Map([
                 ["raven_assistant.js", 5],
-                ["raven_corporate.js", corporate ? (config.env.ravenErpCase ? 1 : 4) : 0],
+                ["raven_corporate.js", corporate ? (config.env.ravenErpCase ? 1 : 5) : 0],
                 ["raven_dictation.js", corporate && !config.env.corporateChatOnly ? 1 : 0],
             ]);
             let requiredSpecs = new Map();

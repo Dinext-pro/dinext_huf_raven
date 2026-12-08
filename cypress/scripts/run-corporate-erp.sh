@@ -9,7 +9,7 @@ log_dir=$(cd -- "$log_dir" && pwd) || exit 1
 cd -- "$bench_dir" || exit 1
 
 failures=0
-for scenario in read update race delete; do
+for scenario in read update race delete chart; do
     log="$log_dir/raven-erp-$scenario.log"
     if DINEXT_RAVEN_CORPORATE=1 bench --site localhost run-ui-tests dinext_huf_raven \
         --headless --browser electron --spec cypress/integration/raven_corporate.js \

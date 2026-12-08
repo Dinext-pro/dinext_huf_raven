@@ -120,7 +120,7 @@ def _exercise(tag):
         receipt, file, expected = _publish(alice, bot.raven_user, channel.name, project, marker)
         with bridge.employee_context(alice):
             full = get_message_card(receipt)
-            assert full["text"] == marker and len(full["files"]) == 1
+            assert full["text"] == "" and len(full["files"]) == 1
             record = full["records"][0]["fields"]
             assert record["project_name"] == project.project_name
             assert float(record["estimated_costing"]) == float(expected)

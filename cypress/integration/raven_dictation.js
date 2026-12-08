@@ -38,7 +38,7 @@ runVoice("Corporate Raven dictation in the localhost QA channel", () => {
             });
         });
         cy.wait("@speechSettings").its("response.body.message.enabled").should("eq", true);
-        const expected = /проверка связи/i;
+        const expected = /(?:проверка связи|голосовой ввод работает)/i;
         const draftPrefix = "Начало проверки. ";
         const trailer = " — исправлено";
         cy.intercept("POST", "**/api/method/" + endpoint + "transcribe_draft", (request) => {

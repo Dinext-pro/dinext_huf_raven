@@ -410,6 +410,20 @@ def process_event(event_name):
             enqueue_processing(next_event)
 
 
+def schedule_recovery():
+    """Run the Raven schedule on sites that use a dedicated recovery timer."""
+    from frappe.utils.scheduler import is_scheduler_disabled
+
+    if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler or frappe.conf.disable_scheduler:
+        return False
+    if not is_scheduler_disabled(verbose=False) or not frappe.get_single("Dinext AI Settings").enabled:
+        return False
+
+    job = frappe.get_doc("Scheduled Job Type", {"method": f"{__name__}.recover"})
+    return not job.stopped and job.enqueue()
+
+
+
 def recover():
     """Requeue pending runs and committed replies independently after a worker/broker restart."""
     if not frappe.get_single("Dinext AI Settings").enabled:

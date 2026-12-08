@@ -115,10 +115,20 @@ def _cleanup(state):
 
 
 def _delete_event_data(state, scope):
+    from functools import partial
+    from frappe.core.doctype.file.managed import is_managed_file_url, managed_file_path
+
     if frappe.db.exists("DocType", "Dinext AI Action"):
         _delete_where("Dinext AI Action", requester_user=["in", state.users])
     for event in frappe.get_all(EVENT, filters={"agent": state.agent, **scope},
-                                fields=["name", "reply_message", "status_message"]):
+                                fields=["name", "requester_user", "reply_message", "status_message"]):
+        # The owning application, not generic File deletion, removes protected artifacts.
+        attached = {"attached_to_doctype": EVENT, "attached_to_name": event.name, "owner": event.requester_user}
+        for file in frappe.db.get_values("File", attached, ["name", "file_url"], as_dict=True):
+            if is_managed_file_url(file.file_url):
+                path = managed_file_path(file.file_url)
+                frappe.db.delete("File", {**attached, "name": file.name, "file_url": file.file_url})
+                frappe.db.after_commit.add(partial(path.unlink, missing_ok=True))
         _delete(EVENT, event.name)
         _delete("Raven Message", event.reply_message)
         _delete("Raven Message", event.status_message)
