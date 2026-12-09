@@ -47,7 +47,16 @@ env/bin/pip install -c env/share/dinext-huf-v15/constraints.txt \
   -e env/share/dinext-huf-v15 -e apps/dinext_huf_raven
 ```
 
-В истории локальной копии Huf должен быть исходный коммит релиза `v1.0.0-beta.11`. Профиль ссылается на эту копию и оставляет векторные хранилища опциональными. По умолчанию используется клиент Redis 4.5 из Frappe, а опция `redis-knowledge` выключена. Файл ограничений сохраняет требования Frappe и фиксирует версии LiteLLM 1.83.0, OpenAI 2.30.0 и OpenAI Agents SDK 0.17.2. Если эти версии уже установлены для другого приложения bench, добавьте `--use-bench-litellm`, чтобы использовать их.
+В истории локальной копии Huf должен быть исходный коммит релиза `v1.0.0-beta.11`. Профиль ссылается на эту копию и оставляет векторные хранилища опциональными. По умолчанию используется клиент Redis 4.5 из Frappe, а опция `redis-knowledge` выключена. Файл ограничений сохраняет требования Frappe и фиксирует версии LiteLLM 1.83.0, OpenAI 2.30.0 и OpenAI Agents SDK 0.17.2.
+
+Если в общем bench приложение Builder использует LiteLLM 1.83.7, подготовьте профиль с `--use-bench-litellm` и выполните указанную выше команду `pip install`. В этом режиме профиль использует установленный LiteLLM и требует указанные версии пакетов OpenAI.
+
+```sh
+env/bin/python apps/dinext_huf_raven/scripts/huf_v15_profile.py apps/huf \
+  --use-bench-litellm --constraints env/share/dinext-huf-v15/constraints.txt
+```
+
+С LiteLLM 1.83.7 от Builder команда `pip check` может показать конфликт между требованием LiteLLM к Click 8.1.8 и требованием Frappe к Click 8.4.
 
 Добавьте по одной строке `huf` и `dinext_huf_raven` в `sites/apps.txt`, затем очистите кеш перед установкой. После установки выполните миграцию и сборку ресурсов. Соберите панель администрирования Huf по lockfile. Для OCR добавьте Tesseract с моделями `eng` и `rus` в PATH воркера.
 

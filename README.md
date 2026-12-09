@@ -47,7 +47,16 @@ env/bin/pip install -c env/share/dinext-huf-v15/constraints.txt \
   -e env/share/dinext-huf-v15 -e apps/dinext_huf_raven
 ```
 
-The Huf checkout must include the upstream `v1.0.0-beta.11` commit in its Git history. The installation view references that checkout and keeps vector backends optional. The default setup uses Frappe's Redis 4.5 client and leaves the `redis-knowledge` extra disabled. The constraints retain Frappe's dependency requirements and pin LiteLLM 1.83.0, OpenAI 2.30.0 and OpenAI Agents SDK 0.17.2. If another bench app already manages those exact versions, add `--use-bench-litellm` to reuse them.
+The Huf checkout must include the upstream `v1.0.0-beta.11` commit in its Git history. The installation view references that checkout and keeps vector backends optional. The default setup uses Frappe's Redis 4.5 client and leaves the `redis-knowledge` extra disabled. The constraints retain Frappe's dependency requirements and pin LiteLLM 1.83.0, OpenAI 2.30.0 and OpenAI Agents SDK 0.17.2.
+
+On an existing bench where Builder manages LiteLLM 1.83.7, generate the profile with `--use-bench-litellm` and run the same `pip install` command shown above. The profile requires the pinned OpenAI packages and uses the installed LiteLLM.
+
+```sh
+env/bin/python apps/dinext_huf_raven/scripts/huf_v15_profile.py apps/huf \
+  --use-bench-litellm --constraints env/share/dinext-huf-v15/constraints.txt
+```
+
+With Builder's LiteLLM 1.83.7, `pip check` can report its Click 8.1.8 requirement alongside Frappe's Click 8.4 requirement.
 
 Add `huf` and `dinext_huf_raven` once to `sites/apps.txt`, then clear the cache before installing them. Run the migration and build the assets after installation. Build the Huf management interface with its lockfile. Install Tesseract with `eng` and `rus` on the worker's PATH if employees need OCR.
 
