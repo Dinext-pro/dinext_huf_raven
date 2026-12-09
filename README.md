@@ -47,7 +47,7 @@ env/bin/pip install -c env/share/dinext-huf-v15/constraints.txt \
   -e env/share/dinext-huf-v15 -e apps/dinext_huf_raven
 ```
 
-The Huf checkout must include the upstream `v1.0.0-beta.11` commit in its Git history. The installation view references that checkout and keeps vector backends optional. The default setup uses Frappe's Redis 4.5 client and leaves the `redis-knowledge` extra disabled. The constraints retain Frappe's dependency requirements and pin LiteLLM 1.83.7, OpenAI 2.30.0 and OpenAI Agents SDK 0.17.0. If another bench app already manages those exact versions, add `--use-bench-litellm` to reuse them.
+The Huf checkout must include the upstream `v1.0.0-beta.11` commit in its Git history. The installation view references that checkout and keeps vector backends optional. The default setup uses Frappe's Redis 4.5 client and leaves the `redis-knowledge` extra disabled. The constraints retain Frappe's dependency requirements and pin LiteLLM 1.83.7, OpenAI 2.30.0 and OpenAI Agents SDK 0.17.2. If another bench app already manages those exact versions, add `--use-bench-litellm` to reuse them.
 
 Add `huf` and `dinext_huf_raven` once to `sites/apps.txt`, then clear the cache before installing them. Run the migration and build the assets after installation. Build the Huf management interface with its lockfile. Install Tesseract with `eng` and `rus` on the worker's PATH if employees need OCR.
 

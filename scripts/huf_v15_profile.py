@@ -21,7 +21,7 @@ HUF_BETA11 = "33a0176903038237a64a0cdd98f0680e2b6ea3d4"
 PROVIDER_PINS = {
     "litellm": "1.83.7",
     "openai": "2.30.0",
-    "openai-agents": "0.17.0",
+    "openai-agents": "0.17.2",
 }
 VECTOR_DEPS = (
     "llama-index-core", "sqlite-vec", "pysqlite3-binary", "chromadb",
