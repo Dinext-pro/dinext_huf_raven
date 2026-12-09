@@ -37,7 +37,7 @@ def check_agent(agent_name):
 def provision(raven_bot, agent, model, users=None):
     """Create a dedicated bot and Huf agent. Administrator enables routing separately."""
     frappe.only_for("System Manager")
-    from huf.ai.tool_registry import sync_discovered_tools
+    from huf.ai.tools.registry import sync_discovered_tools
     if isinstance(users, str):
         users = frappe.parse_json(users)
     for user in users or []:

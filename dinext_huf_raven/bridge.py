@@ -315,7 +315,7 @@ def _reconcile(event, stale=False):
 
 def _execute(event):
     from dinext_huf_raven import actions, setup
-    from huf.ai.agent_integration import run_agent_sync
+    from huf.ai.agent.integration import run_agent_sync
 
     route = authorize_event(event)
     agent = setup.check_agent(event.agent)

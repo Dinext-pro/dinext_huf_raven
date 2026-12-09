@@ -10,9 +10,9 @@ from dinext_huf_raven.tests import acceptance
 
 
 def _offer(state, args, *, expect_denied=False):
-    from huf.ai.providers import litellm, test_provider
+    from huf.ai.providers import litellm, stub_provider
 
-    original = test_provider.run
+    original = stub_provider.run
     dispatched = []
 
     async def choose_tool(agent, enhanced_prompt, provider, model, context=None):
@@ -22,11 +22,11 @@ def _offer(state, args, *, expect_denied=False):
         output = await litellm._execute_tool_call(tool, json.dumps(args), context=context, tool_call_id=call_id)
         dispatched.append(str(output))
         result = await original(agent, enhanced_prompt, provider, model, context=context)
-        result.new_items = [test_provider._tool_call_item(name, args, call_id),
-                            test_provider._tool_call_output_item(name, str(output), call_id)]
+        result.new_items = [stub_provider._tool_call_item(name, args, call_id),
+                            stub_provider._tool_call_output_item(name, str(output), call_id)]
         return result
 
-    with patch.object(test_provider, "run", side_effect=choose_tool):
+    with patch.object(stub_provider, "run", side_effect=choose_tool):
         source = acceptance._send(state, state.users[0], state.dms[0], acceptance.MARKER + " propose")
         event = acceptance._complete(source)
     rows = frappe.get_all(actions.ACTION, filters={"source_event": event.name}, pluck="name")

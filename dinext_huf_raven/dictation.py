@@ -1,7 +1,7 @@
 """Dictate into the current Raven draft with the administrator-selected Huf agent."""
 
 import frappe
-from huf.ai.agent_access import TRIGGER_DIRECT_API, resolve_run_identity_and_authorize
+from huf.ai.agent.access import TRIGGER_DIRECT_API, resolve_run_identity_and_authorize
 
 from dinext_huf_raven.raven_context import denied
 

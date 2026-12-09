@@ -181,7 +181,7 @@ def route_message(message, settings):
                 if parent.channel_id == root.name and parent.has_permission("read"):
                     context_messages.insert(0, parent)
 
-    from huf.ai.agent_access import TRIGGER_DIRECT_API, resolve_run_identity_and_authorize
+    from huf.ai.agent.access import TRIGGER_DIRECT_API, resolve_run_identity_and_authorize
 
     agent = frappe.get_doc("Agent", settings.agent)
     identity = resolve_run_identity_and_authorize(agent, TRIGGER_DIRECT_API, {"user": user})

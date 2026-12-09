@@ -137,7 +137,7 @@ def _retry_cleanup(state):
 
 
 def _grant_agent(agent, user):
-    from huf.ai.agent_access import check_agent_access
+    from huf.ai.agent.access import check_agent_access
 
     if check_agent_access(agent, user):
         return

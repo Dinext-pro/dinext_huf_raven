@@ -1,5 +1,8 @@
 """Client selection and isolation of Huf conversations across Raven threads."""
+import base64
+import io
 import unittest
+import wave
 from unittest.mock import Mock, patch
 
 import frappe
@@ -24,7 +27,7 @@ class TestClientSelection(unittest.TestCase):
         with patch.object(frappe, "session", frappe._dict(user=employee)), patch.object(frappe, "db", Mock()), \
              patch.object(frappe, "get_doc", side_effect=get_doc), patch.object(raven_context, "check_channel"), \
              patch.object(raven_context, "_", side_effect=lambda value: value), \
-             patch("huf.ai.agent_access.resolve_run_identity_and_authorize",
+             patch("huf.ai.agent.access.resolve_run_identity_and_authorize",
                    return_value=frappe._dict(authorized=True, run_as_user=employee)):
             self.assertEqual(raven_context.route_message(mention("first"), config).bot.name, "first")
             config.raven_bot = "second"
@@ -34,7 +37,11 @@ class TestClientSelection(unittest.TestCase):
 
     def test_next_dictation_uses_new_agent_and_its_current_speech_model(self):
         from huf.ai import audio_service
-        from huf.ai.tests.test_dictation import wav_data
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"\x00\x00" * 16000)
+        encoded_audio = base64.b64encode(audio.getvalue()).decode("ascii")
         cfg = frappe._dict(enabled=1, enable_dictation=1, agent="chat", dictation_agent="first")
         first = frappe._dict(name="first", stt_model="first model", provider="chat")
         second = frappe._dict(name="second", stt_model="second model", provider="chat")
@@ -52,7 +59,7 @@ class TestClientSelection(unittest.TestCase):
              patch.object(audio_service, "_call_stt_provider", return_value="text") as transcribe:
             for agent, name in ((first, "first model"), (second, "second model")):
                 cfg.dictation_agent = agent.name
-                self.assertEqual(dictation.transcribe("room", "audio.wav", wav_data()), {"text": "text"})
+                self.assertEqual(dictation.transcribe("room", "audio.wav", encoded_audio), {"text": "text"})
                 self.assertEqual(transcribe.call_args.kwargs["normalized_model"], models[name])
 
     def test_interleaved_employees_and_threads_never_reuse_other_private_history(self):
