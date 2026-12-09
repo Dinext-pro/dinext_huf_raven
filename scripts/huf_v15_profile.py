@@ -19,7 +19,7 @@ from packaging.utils import canonicalize_name
 
 HUF_BETA11 = "33a0176903038237a64a0cdd98f0680e2b6ea3d4"
 PROVIDER_PINS = {
-    "litellm": "1.83.7",
+    "litellm": "1.83.0",
     "openai": "2.30.0",
     "openai-agents": "0.17.2",
 }
