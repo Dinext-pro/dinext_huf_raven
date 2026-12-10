@@ -6,7 +6,7 @@ from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirma
 from huf.ai.agent import chat as huf_chat
 from huf.ai.voice import api as voice_api
 
-from dinext_huf_raven import bridge, chat_stream, provenance
+from dinext_huf_raven import bridge, chat_stream, provenance, reply_audio
 from dinext_huf_raven.chat_scope import (
     CONVERSATION, FORK, conversation_for, for_channel, selection, set_selection,
 )
@@ -63,6 +63,7 @@ def window(channel_id, bot_user=None, conversation=None):
             "bot_user": scope.bot.raven_user,
             "starter_prompts": [row.prompt_text for row in agent.starter_prompts or () if row.prompt_text],
             "voice_enabled": bool(agent.voice_enabled and agent.voice_engine),
+            "tts_enabled": reply_audio.enabled(scope),
         },
         "conversations": [row for row in recent if _active_conversation(scope, row.name)],
         "projects": project_api.list_projects("Open") if frappe.has_permission("HUF Project", "read") else [],
@@ -269,6 +270,8 @@ def _conversation_action(scope, parent, operation, data):
         return _fork(scope, parent, data)
     if operation in {"approve_tool", "reject_tool"}:
         return _confirmed_tool(parent, operation, data)
+    if operation == "speak_reply":
+        return reply_audio.speak_reply(scope, parent, data.get("message"), visible_history=_visible_history)
     if operation == "feedback":
         return _feedback(scope, parent, data)
     if operation in {"artifact", "export"}:
