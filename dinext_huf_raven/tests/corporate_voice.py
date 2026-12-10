@@ -1,11 +1,14 @@
 """Verify real corporate SpeechKit through the normal Raven worker queue."""
 
 import re
+import subprocess
 import time
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 
 import frappe
+from frappe.utils.background_jobs import is_job_enqueued
 from frappe.utils.file_manager import save_file
 from raven.api.conversation_extensions import get_voice_transcription, start_voice_transcription
 from raven.api.raven_message import send_message_with_attachments
@@ -38,8 +41,41 @@ def _fixture_audio():
     return recording.read_bytes(), seconds
 
 
-def run():
-    """bench --site localhost execute dinext_huf_raven.tests.corporate_voice.run"""
+def _service(unit, *action):
+    return subprocess.run(
+        ["systemctl", "--user", *action, unit], check=True, capture_output=True, text=True, timeout=120,
+    ).stdout.strip()
+
+
+@contextmanager
+def _pause_worker(unit):
+    if not unit:
+        yield lambda _job, _user: None
+        return
+    before = int(_service(unit, "show", "--property=MainPID", "--value"))
+    assert before > 0 and _service(unit, "is-active") == "active"
+    resumed = False
+
+    def resume(job_id, user):
+        with bridge.employee_context(user):
+            pending = get_voice_transcription(job_id=job_id)
+        assert pending["status"] == "pending" and is_job_enqueued(f"dinext-voice-{job_id}")
+        _service(unit, "start")
+        assert _service(unit, "is-active") == "active"
+        assert int(_service(unit, "show", "--property=MainPID", "--value")) not in {0, before}
+        nonlocal resumed
+        resumed = True
+
+    try:
+        _service(unit, "stop")
+        yield resume
+    finally:
+        if not resumed:
+            _service(unit, "start")
+
+
+def run(worker_unit=None):
+    """Run with the fixture; optionally restart its configured systemd long worker."""
     with fixture() as state:
         author, reader = state.users
         content, duration = _fixture_audio()
@@ -58,12 +94,16 @@ def run():
                     files=[{"file_url": draft_file.file_url, "voice": {"duration": duration, "waveform": []}}],
                 )
                 posted = next(row.name for row in rows if row.message_type == "Voice")
-                first = start_voice_transcription(state.channel, message_id=posted)
                 frappe.db.commit()
-            with bridge.employee_context(reader):
-                second = start_voice_transcription(state.channel, message_id=posted)
-                frappe.db.commit()
-            assert first["job_id"] == second["job_id"]
+            with _pause_worker(worker_unit) as resume:
+                with bridge.employee_context(author):
+                    first = start_voice_transcription(state.channel, message_id=posted)
+                    frappe.db.commit()
+                with bridge.employee_context(reader):
+                    second = start_voice_transcription(state.channel, message_id=posted)
+                    frappe.db.commit()
+                assert first["job_id"] == second["job_id"]
+                resume(first["job_id"], reader)
             data = _wait(first["job_id"], reader)
             assert data["message"]["message_type"] == "Text"
             assert data["message"]["channel_id"] == state.channel and data["message"]["linked_message"] == posted
@@ -81,6 +121,7 @@ def run():
                 "draft_recognized_by_worker": True, "published_voice_recognized_by_worker": True,
                 "second_employee_can_read": True, "duplicate_job_has_one_reply": True,
                 "reply_removed_with_original": True,
+                **({"normal_worker_restarted_with_pending_job": True} if worker_unit else {}),
             }
         finally:
             frappe.db.rollback()
