@@ -67,6 +67,8 @@ def _provider_pins(required, use_bench_litellm):
                 f"--use-bench-litellm supports LiteLLM {pins['litellm']} or {BUILDER_LITELLM}, found {installed_litellm}"
             )
         pins["litellm"] = installed_litellm
+        if installed_litellm == BUILDER_LITELLM:
+            pins["python-dotenv"] = "1.0.1"
         for name in ("openai", "openai-agents"):
             installed = _installed_version(name)
             if installed != pins[name]:
