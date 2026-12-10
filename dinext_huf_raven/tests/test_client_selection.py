@@ -3,37 +3,38 @@ import base64
 import io
 import unittest
 import wave
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import frappe
 
-from dinext_huf_raven import bridge, dictation, raven_context
+from dinext_huf_raven import bots, bridge, dictation, raven_context
 
 
 class TestClientSelection(unittest.TestCase):
-    def test_next_message_uses_reconfigured_raven_bot_even_if_dictation_is_unavailable(self):
-        config = frappe._dict(enabled=1, enable_dictation=0, raven_bot="first", agent="agent")
+    def test_messages_address_each_mapped_bot_when_dictation_is_disabled(self):
+        config = frappe._dict(enabled=1, enable_dictation=0, raven_bot="legacy-bot", agent="legacy-agent")
         employee = "alice"
         channel = frappe._dict(name="room")
-        agent = frappe._dict(name="agent", disabled=0)
-        def get_doc(doctype, name):
-            if doctype == "Raven Bot":
-                return frappe._dict(name=name, raven_user=name)
-            return channel if doctype == "Raven Channel" else agent
+        bindings = {
+            name: (frappe._dict(name=f"agent-{name}"), frappe._dict(name=name, raven_user=name))
+            for name in ("first", "second")
+        }
+
         def mention(name):
             return frappe._dict(name="request", owner=employee, channel_id="room", message_type="Text",
                                 mentions=[frappe._dict(user=name)], has_permission=lambda *a, **kw: True,
                                 text=f'<span data-type="userMention" data-id="{name}">@bot</span>')
-        with patch.object(frappe, "session", frappe._dict(user=employee)), patch.object(frappe, "db", Mock()), \
-             patch.object(frappe, "get_doc", side_effect=get_doc), patch.object(raven_context, "check_channel"), \
+
+        with patch.object(frappe, "session", frappe._dict(user=employee)), \
+             patch.object(frappe, "get_doc", return_value=channel), patch.object(raven_context, "check_channel"), \
              patch.object(raven_context, "_", side_effect=lambda value: value), \
-             patch("huf.ai.agent.access.resolve_run_identity_and_authorize",
-                   return_value=frappe._dict(authorized=True, run_as_user=employee)):
-            self.assertEqual(raven_context.route_message(mention("first"), config).bot.name, "first")
-            config.raven_bot = "second"
+             patch.object(bots, "managed_users", side_effect=lambda candidates: candidates & bindings.keys()), \
+             patch.object(bots, "binding_for_raven_user", side_effect=bindings.get):
+            for name in ("first", "second"):
+                route = raven_context.route_message(mention(name), config)
+                self.assertEqual((route.bot.name, route.agent.name), (name, f"agent-{name}"))
             with self.assertRaises(frappe.PermissionError):
-                raven_context.route_message(mention("first"), config)
-            self.assertEqual(raven_context.route_message(mention("second"), config).bot.name, "second")
+                raven_context.route_message(mention("legacy-bot"), config)
 
     def test_next_dictation_uses_new_agent_and_its_current_speech_model(self):
         from huf.ai import audio_service
