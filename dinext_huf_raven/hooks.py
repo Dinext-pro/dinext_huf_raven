@@ -37,3 +37,12 @@ after_request = ["dinext_huf_raven.cards.private_headers"]
 
 after_migrate = ["dinext_huf_raven.setup.migrate_delivery_instructions", "dinext_huf_raven.bots.reconcile"]
 after_install = ["dinext_huf_raven.bots.reconcile"]
+
+
+raven_start_voice_transcription = "dinext_huf_raven.voice.start"
+raven_get_voice_transcription = "dinext_huf_raven.voice.status"
+raven_get_agent_chat = "dinext_huf_raven.chat.window"
+raven_act_on_agent_chat = "dinext_huf_raven.chat.action"
+
+doc_events["Raven Message"]["on_trash"] = "dinext_huf_raven.voice.on_message_trash"
+scheduler_events["cron"].setdefault("* * * * *", []).append("dinext_huf_raven.voice.recover")

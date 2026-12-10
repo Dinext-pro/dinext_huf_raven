@@ -1,0 +1,88 @@
+{
+  "doctype": "DocType",
+  "name": "Dinext Voice Job",
+  "module": "Dinext Huf Raven",
+  "autoname": "prompt",
+  "naming_rule": "Set by user",
+  "engine": "InnoDB",
+  "field_order": [
+    "requester",
+    "status",
+    "channel_id",
+    "message_id",
+    "file_id",
+    "agent",
+    "model",
+    "language",
+    "reply_message",
+    "transcript"
+  ],
+  "fields": [
+    {
+      "fieldname": "requester",
+      "label": "Requested by",
+      "fieldtype": "Link",
+      "options": "User",
+      "reqd": 1
+    },
+    {
+      "fieldname": "status",
+      "label": "Status",
+      "fieldtype": "Select",
+      "options": "Pending\nDone\nFailed",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "channel_id",
+      "label": "Raven conversation",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "message_id",
+      "label": "Original voice message",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "file_id",
+      "label": "Input file",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "agent",
+      "label": "Speech agent",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "model",
+      "label": "Speech model",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "language",
+      "label": "Language",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "reply_message",
+      "label": "Published transcript",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "transcript",
+      "label": "Private draft transcript",
+      "fieldtype": "Long Text"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC"
+}
