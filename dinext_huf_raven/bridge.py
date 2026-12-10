@@ -12,7 +12,7 @@ from frappe.utils import get_datetime, now_datetime
 from redis.exceptions import LockNotOwnedError, RedisError
 
 from dinext_huf_raven.raven_context import (
-    EVENT, FILE_TYPES, authorize_event, denied, is_human_message, local_file_url,
+    ATTACHMENT_TYPES, EVENT, FILE_TYPES, authorize_event, denied, is_human_message, local_file_url,
     route_message, source_digest,
 )
 
@@ -72,7 +72,7 @@ def on_message(doc, method=None):
             pending.setdefault(batch, []).append(doc.name)
         return
     parts = pending.pop(batch, [])
-    if doc.message_type in FILE_TYPES:
+    if doc.message_type in ATTACHMENT_TYPES:
         parts.append(doc.name)
     try:
         route = route_message(doc, settings)
@@ -244,6 +244,16 @@ def _conversation_is_current(event, conversation):
 def _conversation(event):
     from huf.ai.conversation_manager import ConversationManager
 
+    try:
+        from dinext_huf_raven.chat_scope import selected_for_event
+    except ModuleNotFoundError as error:
+        if error.name != "dinext_huf_raven.chat_scope":
+            raise
+    else:
+        selected = selected_for_event(event)
+        if selected:
+            return selected
+
     previous = frappe.db.get_value(EVENT, {
         "requester_user": event.requester_user, "agent": event.agent, "raven_bot": event.raven_bot,
         "root_channel": event.root_channel, "dialog_id": event.dialog_id, "huf_conversation": ["is", "set"],
@@ -259,8 +269,8 @@ def _conversation(event):
     return ConversationManager(event.agent, channel=PRIVATE_CHANNEL, external_id=external_id).create_new_conversation()
 
 
-def _prompt(route):
-    text = route.message.content or ""
+def _prompt(route, transcript=None):
+    text = transcript if transcript is not None else (route.message.content or "")
     if route.context_messages:
         # These are the readable Raven messages the user explicitly replied to, not another user's Huf memory.
         context = [m.content[:3000] for m in route.context_messages if m.content]
@@ -313,9 +323,43 @@ def _reconcile(event, stale=False):
         enqueue_delivery(event.name)
 
 
+def _run_huf(event, route, conversation, transcript):
+    params = {
+        "agent_name": event.agent,
+        "prompt": _prompt(route, transcript),
+        "channel_id": PRIVATE_CHANNEL,
+        "external_id": conversation.external_id,
+        "conversation_id": conversation.name,
+        "files": route.files,
+        "client_idempotency_key": _run_key(event),
+    }
+    if route.direct and route.channel.is_direct_message and route.agent.run_immediately:
+        from dinext_huf_raven.chat_stream import run
+
+        run(event, params)
+    else:
+        from huf.ai.agent.integration import run_agent_sync
+
+        run_agent_sync(**params, now=True)
+
+
+def _voice_prompt(event, source_file):
+    from dinext_huf_raven.voice import transcribe_event
+
+    try:
+        return transcribe_event(event, source_file)
+    except (frappe.PermissionError, frappe.DoesNotExistError):
+        raise
+    except Exception as error:
+        frappe.db.rollback()
+        frappe.logger("dinext_huf_raven").warning(
+            "Voice recognition raised %s for event %s", type(error).__name__, event.name,
+        )
+        return None
+
+
 def _execute(event):
     from dinext_huf_raven import actions, bots, setup
-    from huf.ai.agent.integration import run_agent_sync
 
     route = authorize_event(event)
     legacy = bots.is_legacy_bot(route.bot.name)
@@ -324,13 +368,20 @@ def _execute(event):
     checks = json.loads(event.access_checks or "{}")
     checks["source"] = source_digest(route, include_context=bool(checks.get("route_version")))
     checks["linked_document"] = any(m.link_document for m in (route.message, *route.context_messages))
-    if not (legacy or route.direct):
+    if not route.direct and (not legacy or route.voice_file):
         checks["requester_only"] = True
     _update(event, status="Running", access_checks=json.dumps(checks))
     # A confirmation may roll back a rejected ERP operation independently of the ingress claim.
     frappe.db.commit()
     with _event_context(event):
-        if route.message.text and not route.message.is_forwarded:
+        transcript = None
+        if route.voice_file:
+            transcript = _voice_prompt(event, route.voice_file)
+            if not transcript:
+                _update(event, status="Failed", response=_("The assistant could not complete this request."))
+                enqueue_delivery(event.name)
+                return
+        elif route.message.text and not route.message.is_forwarded:
             result = actions.handle_command(event, route.message.content or "")
             if result is not None:
                 # The proposal decision, ERP mutation and reply payload share this transaction.
@@ -346,11 +397,7 @@ def _execute(event):
         if legacy:
             setup.check_agent(event.agent)
         try:
-            run_agent_sync(
-                agent_name=event.agent, prompt=_prompt(route), channel_id=PRIVATE_CHANNEL,
-                external_id=conversation.external_id, conversation_id=conversation.name, now=True,
-                files=route.files, client_idempotency_key=_run_key(event),
-            )
+            _run_huf(event, route, conversation, transcript)
         except Exception as error:
             # Discard a half-written transaction, then inspect Huf's durable outcome.
             frappe.db.rollback()

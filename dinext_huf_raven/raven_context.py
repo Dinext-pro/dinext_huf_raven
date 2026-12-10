@@ -14,6 +14,8 @@ from dinext_huf_raven import bots
 
 EVENT = "Dinext AI Event"
 FILE_TYPES = {"File", "Image"}
+VOICE_TYPE = "Voice"
+ATTACHMENT_TYPES = FILE_TYPES | {VOICE_TYPE}
 
 
 def denied():
@@ -23,7 +25,7 @@ def denied():
 def is_human_message(message, user):
     return bool(
         user and user not in {"Guest", "Administrator"} and message.owner == user
-        and message.message_type in {"Text", *FILE_TYPES}
+        and message.message_type in {"Text", *ATTACHMENT_TYPES}
         and not message.is_bot_message and not message.bot and not message.notification
     )
 
@@ -99,6 +101,7 @@ class Route:
     direct: bool
     files: list = field(default_factory=list)
     context_messages: list = field(default_factory=list)
+    voice_file: dict | None = None
 
 
 def _thread_root(channel, user):
@@ -153,13 +156,14 @@ def _recipient(message, channel, root, origin, quoted, reply, user):
         peers = member_ids(root.name) - {user}
         return next(iter(peers)) if len(peers) == 1 else None
 
-    mentioned = {
-        name for name in bots.managed_users({row.user for row in message.mentions or [] if row.user})
-        if mentions_bot(message, name)
-    }
-    if mentioned:
-        # A single Raven message has one durable event. A second assistant mention is ambiguous.
-        return next(iter(mentioned)) if len(mentioned) == 1 else None
+    if message.message_type != VOICE_TYPE:
+        mentioned = {
+            name for name in bots.managed_users({row.user for row in message.mentions or [] if row.user})
+            if mentions_bot(message, name)
+        }
+        if mentioned:
+            # A single Raven message has one durable event. A second assistant mention is ambiguous.
+            return next(iter(mentioned)) if len(mentioned) == 1 else None
 
     if reply and quoted.bot == bots.raven_user_for_bot(reply.raven_bot):
         return quoted.bot
@@ -207,7 +211,7 @@ def route_message(message, settings):
                 if parent.channel_id == root.name and parent.has_permission("read", user=user):
                     context.insert(0, parent)
 
-    return Route(message, channel, root.name, dialog, bot, agent, bool(root.is_direct_message),
+    return Route(message, channel, root.name, dialog, bot, agent, bool(channel.is_direct_message),
                  context_messages=context)
 
 
@@ -239,6 +243,8 @@ def source_digest(route, include_context=True):
         # Keep the digest stable for existing conversations that have no linked ERP context.
         data.append([(m.name, m.content, m.link_doctype, m.link_document) if m.link_doctype or m.link_document
                      else (m.name, m.content) for m in route.context_messages])
+    if route.voice_file:
+        data.append(route.voice_file)
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -261,16 +267,21 @@ def authorize_event(event):
                 denied()
             frappe.get_doc(source.link_doctype, source.link_document).check_permission("read")
     parts = json.loads(event.source_parts or "[]")
-    if message.message_type in FILE_TYPES and message.name not in parts:
+    if message.message_type in ATTACHMENT_TYPES and message.name not in parts:
         parts.append(message.name)
     for name in parts:
         part = message if name == message.name else frappe.get_doc("Raven Message", name)
+        voice_source = name == message.name and part.message_type == VOICE_TYPE
         if not (
-            is_human_message(part, event.requester_user) and part.message_type in FILE_TYPES
+            is_human_message(part, event.requester_user) and (voice_source or part.message_type in FILE_TYPES)
             and part.channel_id == event.channel_id and part.has_permission("read")
         ):
             denied()
-        route.files.append(_attached_file(part, event.requester_user))
+        attachment = _attached_file(part, event.requester_user)
+        if voice_source:
+            route.voice_file = attachment
+        else:
+            route.files.append(attachment)
     if checks.get("source") and checks["source"] != source_digest(route, include_context=bool(checks.get("route_version"))):
         denied()
     return route

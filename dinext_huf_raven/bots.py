@@ -182,6 +182,19 @@ def adopt_legacy_pair(agent_name, bot_name):
     _sync_profile(mapping, agent, _enabled() and _configured_for_chat(agent))
 
 
+
+def _prior_legacy_adoption():
+    return (
+        frappe.db.exists(MAPPING, {"legacy": 1})
+        or frappe.db.exists("Patch Log", {"patch": "dinext_huf_raven.patches.adopt_legacy_bot"})
+    )
+
+
+def _adopt_configured_pair(settings):
+    if settings.agent and settings.raven_bot and not _prior_legacy_adoption():
+        adopt_legacy_pair(settings.agent, settings.raven_bot)
+
+
 def _insert_native_bot(name, description):
     from dinext_huf_raven.bridge import employee_context
 
@@ -240,7 +253,9 @@ def reconcile(agent_name=None):
     """Update Raven after ordinary saves, archive and direct database updates."""
     if not frappe.db.table_exists(MAPPING):
         return
-    enabled = _enabled()
+    settings = frappe.get_single("Dinext AI Settings")
+    enabled = bool(settings.enabled)
+    _adopt_configured_pair(settings)
     if agent_name:
         names = {agent_name}
     else:
@@ -258,7 +273,13 @@ def reconcile(agent_name=None):
 def on_agent_update(doc, method=None):
     if (not (frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch)
             and frappe.db.table_exists(MAPPING)):
-        _sync_agent(doc, _enabled(), refresh_catalog=True)
+        settings = frappe.get_single("Dinext AI Settings")
+        if doc.name == settings.agent:
+            _adopt_configured_pair(settings)
+        elif settings.agent and settings.raven_bot and not _prior_legacy_adoption():
+            # The scheduler can lock the legacy Agent first. This save already holds a different row.
+            return
+        _sync_agent(doc, bool(settings.enabled), refresh_catalog=True)
 
 
 def _retire(agent_name):

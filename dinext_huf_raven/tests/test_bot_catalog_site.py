@@ -53,12 +53,25 @@ def _exercise(check):
 
     legacy_bot = _insert("Raven Bot", bot_name=f"Legacy Raven {tag}", is_ai_bot=0)
     legacy = agent(f"Legacy Huf {tag}", (user_a, user_b))
+    get_single = frappe.get_single
+
+    def settings(doctype, *args, **kwargs):
+        if doctype == "Dinext AI Settings":
+            return frappe._dict(enabled=1, agent=legacy.name, raven_bot=legacy_bot.name)
+        return get_single(doctype, *args, **kwargs)
+
+    # Reproduce a main-site Agent save after loading the DocType, before running the versioned patch.
+    with patch.object(frappe, "get_single", side_effect=settings), \
+         patch.object(bots, "_prior_legacy_adoption", return_value=False, create=True):
+        legacy.allow_chat = 1
+        legacy.save()
+    check.assertEqual(bot_for(legacy.name).name, legacy_bot.name)
     bots.adopt_legacy_pair(legacy.name, legacy_bot.name)
-    bots.adopt_legacy_pair(legacy.name, legacy_bot.name)
+    legacy.allow_chat = 0
+    legacy.save()
     check.assertIsNone(bot_for(legacy.name))
     legacy.allow_chat = 1
     legacy.save()
-    check.assertEqual(bot_for(legacy.name).name, legacy_bot.name)
     check.assertEqual(bot_for(legacy.name).raven_user, legacy_bot.raven_user)
 
     ordinary = _insert("Raven Bot", bot_name=f"Shared title {tag}", is_ai_bot=0)
@@ -107,7 +120,7 @@ def _exercise(check):
         check.assertFalse(frappe.db.exists(raven_context.EVENT, {"source_message": _send(ordinary_dm, "Ordinary bot").name}))
 
     renamed = f"Renamed Huf {tag}"
-    frappe.rename_doc("Agent", second.name, renamed, ignore_permissions=True)
+    frappe.rename_doc("Agent", second.name, renamed)
     check.assertEqual(bot_for(renamed).raven_user, second_bot.raven_user)
     check.assertEqual(frappe.db.get_value("Raven User", second_bot.raven_user, "full_name"), renamed)
     check.assertEqual(_event(direct_source).agent, renamed)
