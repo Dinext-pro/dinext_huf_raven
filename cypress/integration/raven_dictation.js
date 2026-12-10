@@ -52,7 +52,10 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
     function openRecorder() {
         cy.login(0);
         cy.fixture("russian-dictation.wav", "base64").then((recording) => {
-            cy.visit(channel(), { onBeforeLoad: (win) => syntheticMicrophone(win, recording) });
+            cy.visit(channel(), {
+                retryOnStatusCodeFailure: true,
+                onBeforeLoad: (win) => syntheticMicrophone(win, recording),
+            });
         });
     }
 
@@ -103,8 +106,9 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
     it("checks Desk styles after a fresh sign-in", () => {
         cy.clearAllCookies();
         cy.clearAllLocalStorage();
+        cy.then(() => Cypress.session.clearAllSavedSessions());
         cy.login(0);
-        cy.visit("/app/dinext");
+        cy.visit("/app/dinext", { retryOnStatusCodeFailure: true });
         cy.location("pathname").should("eq", "/app/dinext");
         cy.get(".navbar", { timeout: 30000 }).filter(":visible").first().should("have.css", "display", "flex");
         cy.document().should((doc) => {
