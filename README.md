@@ -36,7 +36,7 @@ To use the Desk widget, turn on **Show Raven on Desk** in **Raven Settings** and
 
 ## Install on Frappe 15
 
-Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. In the bench `apps` directory, check out Raven, Huf and this integration on `feat/dinext_ai` from Dinext-pro. Use `dinext/main/v15` from `Dinext-pro/dinext_platform` for the managed File API used by protected reports and charts.
+Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. In the bench `apps` directory, check out Raven, Huf and this integration on `feat/dinext_ai` from Dinext-pro. Use the matching Frappe 15 branch from `Dinext-pro/dinext_platform`. Generated chart and report attachments require Dinext Platform’s managed File extension, which provides `insert_managed_file` and its protected file namespace. The hosted chat and Cypress checks use the published Frappe 15 revision. The WSL chart acceptance covers the managed File extension installed on that bench.
 
 From the bench root, prepare the Huf installation view and install both Python packages.
 

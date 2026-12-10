@@ -1,4 +1,5 @@
 """Regression coverage for durable ingress, safe status messages, and protected documents."""
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
@@ -6,6 +7,7 @@ import frappe
 from redis.exceptions import RedisError
 
 from dinext_huf_raven import bridge, cards, delivery, raven_context
+from dinext_huf_raven.tests import acceptance
 
 
 class TestConversationBoundaries(unittest.TestCase):
@@ -70,12 +72,29 @@ class TestConversationBoundaries(unittest.TestCase):
         parent.link_document = "another"
         self.assertNotEqual(digest, raven_context.source_digest(route))
 
+    def test_fixture_cleans_text_only_events_without_managed_file_support(self):
+        state = frappe._dict(agent="agent", users=["member"])
+        event = frappe._dict(name="turn", requester_user="member", reply_message="reply", status_message="")
+        db = Mock()
+        db.exists.return_value = False
+        db.get_values.return_value = []
+        with (
+            patch.dict(sys.modules, {"frappe.core.doctype.file.managed": None}),
+            patch.object(frappe, "db", db),
+            patch.object(frappe, "get_all", side_effect=[[event], []]),
+            patch.object(acceptance, "_delete") as delete,
+        ):
+            acceptance._delete_event_data(state, {"raven_bot": "bot"})
+        delete.assert_any_call(raven_context.EVENT, "turn")
+        delete.assert_any_call("Raven Message", "reply")
+        db.delete.assert_not_called()
+
     def test_generation_stores_bytes_in_managed_event_attachment(self):
         from frappe.core.doctype.file import file as storage
         doc = frappe._dict(name="artifact", file_name="report.csv")
         with patch.object(bridge, "current_event", return_value=frappe._dict(name="turn")), \
              patch.object(bridge, "_append_check") as record, \
-             patch.object(storage, "insert_managed_file", return_value=doc) as insert:
+             patch.object(storage, "insert_managed_file", create=True, return_value=doc) as insert:
             self.assertIs(bridge.add_artifact("report.csv", b"data"), doc)
         insert.assert_called_once_with(filename="report.csv", content=b"data",
                                        attached_to_doctype=raven_context.EVENT, attached_to_name="turn")
