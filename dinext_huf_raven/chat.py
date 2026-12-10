@@ -6,7 +6,7 @@ from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirma
 from huf.ai.agent import chat as huf_chat
 from huf.ai.voice import api as voice_api
 
-from dinext_huf_raven import bridge, chat_stream
+from dinext_huf_raven import bridge, chat_stream, provenance
 from dinext_huf_raven.chat_scope import (
     CONVERSATION, FORK, conversation_for, for_channel, selection, set_selection,
 )
@@ -31,7 +31,7 @@ def _recents(scope, names):
         if not names:
             return []
         filters["name"] = ["in", names]
-    return frappe.get_list(CONVERSATION, filters=filters, fields=RECENTS, order_by="pinned desc, modified desc", limit=25)
+    return frappe.get_all(CONVERSATION, filters=filters, fields=RECENTS, order_by="pinned desc, modified desc", limit=25)
 
 
 def _active_conversation(scope, name):
@@ -72,11 +72,12 @@ def window(channel_id, bot_user=None, conversation=None):
         "can_create_project": bool(frappe.has_permission("HUF Project", "create")),
     }
     if active:
-        result.update({
-            "history": _visible_history(active.name),
-            "artifacts": artifact_api.list_conversation_artifacts(active.name),
-            "confirmations": tool_confirmation.get_pending(active.name)["confirmations"],
-        })
+        with provenance.allow_conversation(active.name, scope.user):
+            result.update({
+                "history": _visible_history(active.name),
+                "artifacts": artifact_api.list_conversation_artifacts(active.name),
+                "confirmations": tool_confirmation.get_pending(active.name)["confirmations"],
+            })
     frappe.flags.dinext_private_response = True
     return result
 
@@ -170,12 +171,14 @@ def _stop(scope, data):
 
     event = _owned_event(scope, data.get("event"))
     locked = frappe.get_doc(EVENT, event.name, for_update=True)
-    if locked.status == "Queued":
+    if locked.status == "Pending":
         frappe.db.set_value(EVENT, locked.name, {"status": "Denied", "response": _("Run cancelled.")})
         return {"status": "cancelled"}
     run = bridge._run_record(locked)
-    if run and locked.status == "Running":
-        return cancel_agent_run(run.name)
+    if run and locked.status == "Running" and locked.huf_conversation:
+        parent = conversation_for(scope, locked.huf_conversation)
+        with provenance.allow_conversation(parent.name, scope.user):
+            return cancel_agent_run(run.name)
     return {"status": locked.status.lower()}
 
 
@@ -190,6 +193,11 @@ def _retry(scope, data):
     attachments = [{
         "file_url": item["file_url"], "file_name": item["file_name"],
     } for item in route.files]
+    if route.voice_file:
+        attachments.append({
+            "file_url": source.file, "file_size": source.file_size,
+            "voice": frappe.parse_json(source.json or "{}"),
+        })
     return send_message_with_attachments(
         channel_id=source.channel_id, content=source.text, files=attachments, is_reply=source.is_reply,
         linked_message=source.linked_message, link_doctype=source.link_doctype, link_document=source.link_document,
@@ -210,13 +218,62 @@ def _artifact(conversation, action, data):
     if frappe.db.get_value("Artifact", name, "conversation") != conversation.name:
         denied()
     if action == "export":
-        return artifact_export_api.export_artifact(name, data.get("format"))
+        return artifact_export_api.preview_artifact_file(name, data.get("format"))
     return artifact_api.get_artifact(name)
 
 
 def _pick(scope, name):
     set_selection(scope, name)
     return {"conversation": name}
+
+
+def _voice_session_key(session_id):
+    return f"dinext-raven-voice-session:{session_id}"
+
+
+def _start_voice(scope, selected):
+    name = selected.name if selected else None
+    with provenance.allow_conversation(name, scope.user):
+        response = voice_api.start_session(scope.agent.name, conversation_id=name)
+    session_id = response.get("session_id")
+    if session_id:
+        frappe.cache().set_value(
+            _voice_session_key(session_id),
+            [scope.user, scope.channel.name, scope.agent.name],
+            expires_in_sec=3600,
+        )
+    return response
+
+
+def _end_voice(scope, session_id):
+    if not session_id:
+        return None
+    key = _voice_session_key(session_id)
+    if frappe.cache().get_value(key) == [scope.user, scope.channel.name, scope.agent.name]:
+        voice_api.end_session(scope.agent.name, session_id=session_id)
+        frappe.cache().delete_value(key)
+
+
+def _conversation_action(scope, parent, operation, data):
+    if operation == "open":
+        return _pick(scope, parent.name)
+    if operation == "rename":
+        return _set_title(parent, data.get("title"))
+    if operation == "pin":
+        return project_api.pin_conversation(parent.name)
+    if operation == "unpin":
+        return project_api.unpin_conversation(parent.name)
+    if operation == "move":
+        return project_api.set_conversation_project(parent.name, project=data.get("project"))
+    if operation == "fork":
+        return _fork(scope, parent, data)
+    if operation in {"approve_tool", "reject_tool"}:
+        return _confirmed_tool(parent, operation, data)
+    if operation == "feedback":
+        return _feedback(scope, parent, data)
+    if operation in {"artifact", "export"}:
+        return _artifact(parent, operation, data)
+    frappe.throw(_("This chat action is unavailable."))
 
 
 def action(channel_id, operation, bot_user=None, conversation=None, payload=None):
@@ -238,27 +295,11 @@ def action(channel_id, operation, bot_user=None, conversation=None, payload=None
             denied()
         response = huf_chat.create_conversation(scope.agent.name, channel=bridge.PRIVATE_CHANNEL, project=data.get("project"))
         return _pick(scope, response["conversation_id"])
-    parent = conversation_for(scope, conversation)
-    if operation == "open":
-        return _pick(scope, parent.name)
-    if operation == "rename":
-        return _set_title(parent, data.get("title"))
-    if operation == "pin":
-        return project_api.pin_conversation(parent.name)
-    if operation == "unpin":
-        return project_api.unpin_conversation(parent.name)
-    if operation == "move":
-        return project_api.set_conversation_project(parent.name, project=data.get("project"))
-    if operation == "fork":
-        return _fork(scope, parent, data)
-    if operation in {"approve_tool", "reject_tool"}:
-        return _confirmed_tool(parent, operation, data)
-    if operation == "feedback":
-        return _feedback(scope, parent, data)
-    if operation in {"artifact", "export"}:
-        return _artifact(parent, operation, data)
-    if operation == "start_voice":
-        return voice_api.start_session(scope.agent.name, conversation_id=parent.name)
     if operation == "end_voice":
-        return voice_api.end_session(scope.agent.name, session_id=data.get("session_id"))
-    frappe.throw(_("This chat action is unavailable."))
+        return _end_voice(scope, data.get("session_id"))
+    if operation == "start_voice":
+        selected = conversation_for(scope, conversation) if conversation else None
+        return _start_voice(scope, selected)
+    selected = conversation_for(scope, conversation)
+    with provenance.allow_conversation(selected.name, scope.user):
+        return _conversation_action(scope, selected, operation, data)

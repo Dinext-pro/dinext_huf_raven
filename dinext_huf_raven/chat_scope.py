@@ -108,10 +108,9 @@ def selection(scope):
 
 
 def selected_for_event(event):
-    if not frappe.db.get_value("Raven Channel", event.channel_id, "is_direct_message"):
-        return None
+    direct = bool(frappe.db.get_value("Raven Channel", event.channel_id, "is_direct_message"))
     scope = ChatScope(
-        channel=frappe._dict(name=event.channel_id, is_direct_message=True), user=event.requester_user,
+        channel=frappe._dict(name=event.channel_id, is_direct_message=direct), user=event.requester_user,
         agent=frappe._dict(name=event.agent), bot=frappe._dict(name=event.raven_bot),
     )
     name = selection(scope)

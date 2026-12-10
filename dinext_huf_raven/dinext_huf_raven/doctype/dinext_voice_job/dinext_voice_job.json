@@ -15,7 +15,9 @@
     "model",
     "language",
     "reply_message",
-    "transcript"
+    "transcript",
+    "source_fingerprint",
+    "recovery_attempts"
   ],
   "fields": [
     {
@@ -75,6 +77,20 @@
       "fieldname": "transcript",
       "label": "Private draft transcript",
       "fieldtype": "Long Text"
+    },
+    {
+      "fieldname": "source_fingerprint",
+      "fieldtype": "Data",
+      "label": "Source fingerprint",
+      "hidden": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "recovery_attempts",
+      "fieldtype": "Int",
+      "label": "Recovery attempts",
+      "default": "0",
+      "read_only": 1
     }
   ],
   "permissions": [

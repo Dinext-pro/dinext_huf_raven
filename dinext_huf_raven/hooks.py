@@ -46,3 +46,27 @@ raven_act_on_agent_chat = "dinext_huf_raven.chat.action"
 
 doc_events["Raven Message"]["on_trash"] = "dinext_huf_raven.voice.on_message_trash"
 scheduler_events["cron"].setdefault("* * * * *", []).append("dinext_huf_raven.voice.recover")
+
+
+
+huf_conversation_access = "dinext_huf_raven.provenance.check_huf_conversation"
+_protected_huf_doctypes = (
+    "Agent Conversation", "Agent Message", "Agent Run", "Agent Tool Call", "Agent Context Artifact", "Artifact",
+)
+final_has_permission.update({
+    doctype: ["dinext_huf_raven.provenance.record_permission"] for doctype in _protected_huf_doctypes
+})
+final_has_permission.setdefault("File", []).append("dinext_huf_raven.provenance.file_permission")
+final_permission_query_conditions = {
+    **globals().get("final_permission_query_conditions", {}),
+    **{doctype: "dinext_huf_raven.provenance.query_condition" for doctype in (*_protected_huf_doctypes, "File")},
+}
+
+doc_events["Raven Message"].update({
+    "validate": "dinext_huf_raven.voice_provenance.sanitize_marker",
+    "on_update": "dinext_huf_raven.voice.on_message_update",
+})
+doc_events.setdefault("File", {}).update({
+    "on_update": "dinext_huf_raven.voice.on_file_change",
+    "on_trash": "dinext_huf_raven.voice.on_file_change",
+})

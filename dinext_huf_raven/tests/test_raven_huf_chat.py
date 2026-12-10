@@ -49,3 +49,16 @@ class TestRavenHufChat(unittest.TestCase):
             with self.assertRaises(frappe.PermissionError):
                 self.scope_api.conversation_for(self.scope, conversation.name)
         authorize.assert_called_once_with(event)
+
+    def test_pending_run_is_cancelled_before_worker_starts(self):
+        from dinext_huf_raven import chat
+
+        event = frappe._dict(name="event", status="Pending")
+        db = unittest.mock.Mock()
+        with patch.object(chat, "_owned_event", return_value=event), \
+             patch.object(frappe, "get_doc", return_value=event), \
+             patch.object(frappe, "db", new=db), \
+             patch.object(chat, "_", side_effect=str), \
+             patch.object(chat.bridge, "_run_record", return_value=None):
+            self.assertEqual(chat._stop(self.scope, {"event": event.name}), {"status": "cancelled"})
+        self.assertEqual(db.set_value.call_args.args[2]["status"], "Denied")
