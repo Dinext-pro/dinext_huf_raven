@@ -87,8 +87,9 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
             const source = response.body.message.find((row) => row.message_type === "Voice");
             expect(source.name).to.be.a("string");
             const row = () => cy.get('[data-media-root][data-message-id="' + source.name + '"]').closest("[data-message-row]");
+            const nextMessage = () => row().parent().next("[data-message-id]", { timeout: 150000 });
             row().contains("button", transcript).click();
-            row().next().contains(expected, { timeout: 150000 }).should("be.visible");
+            nextMessage().contains(expected, { timeout: 150000 }).should("be.visible");
             cy.request({
                 url: "/api/method/" + endpoint + "get_voice_transcription",
                 qs: { message_id: source.name },
@@ -96,9 +97,11 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
                 expect(result.status).to.equal("done");
                 expect(result.message).to.include({ message_type: "Text", linked_message: source.name });
                 cy.login(1);
-                cy.visit(channel());
-                row().next().contains(expected, { timeout: 12000 }).should("be.visible");
-                cy.get('[data-message-row][data-message-id="' + result.reply_message + '"]').should("have.length", 1);
+                cy.viewport("iphone-x");
+                cy.visit(channel(), { retryOnStatusCodeFailure: true });
+                nextMessage().should("have.attr", "data-message-id", result.reply_message);
+                nextMessage().contains(expected).should("be.visible");
+                cy.get('[data-message-id="' + result.reply_message + '"] [data-message-row]').should("have.length", 1);
             });
         });
     });
@@ -114,7 +117,7 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
         cy.document().should((doc) => {
             const styles = [...doc.querySelectorAll('link[rel~="stylesheet"]')].filter((link) => !link.disabled);
             expect(styles.length).to.be.greaterThan(0);
-            for (const link of styles) expect(link.sheet, link.pathname).to.exist;
+            for (const link of styles) expect(link.sheet, link.href).to.exist;
             const css = doc.defaultView.performance.getEntriesByType("resource")
                 .filter((entry) => new URL(entry.name).pathname.endsWith(".css"));
             expect(css.length).to.be.greaterThan(0);
