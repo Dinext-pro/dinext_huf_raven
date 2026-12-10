@@ -25,13 +25,15 @@ def _document(doctype, name, *, for_update=False):
 
 
 def _configured_for_chat(agent):
+    # Agent.validate requires persistent conversations for Allow Chat.
     if not (agent and not agent.disabled and agent.allow_chat and agent.persist_conversation
             and agent.provider and agent.model):
         return False
     model = frappe.db.get_value("AI Model", agent.model, ["provider", "model_name", "modalities"], as_dict=True)
     if not model or model.provider != agent.provider or not model.model_name:
         return False
-    if model.modalities and "Text" not in model.modalities.split(","):
+    modalities = {item.strip() for item in (model.modalities or "").split(",")} - {""}
+    if modalities and "Text" not in modalities:
         return False
     provider = _document("AI Provider", agent.provider)
     if not provider:
