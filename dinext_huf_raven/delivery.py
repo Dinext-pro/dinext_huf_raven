@@ -45,7 +45,8 @@ def _protected(event):
 
     def has_private_inputs(turn):
         checks = json.loads(turn.access_checks or "{}")
-        return bool(checks.get("reads") or checks.get("artifacts") or checks.get("linked_document")
+        return bool(checks.get("requester_only") or checks.get("reads")
+                    or checks.get("artifacts") or checks.get("linked_document")
                     or json.loads(turn.source_parts or "[]") or (checks.get("source") and "linked_document" not in checks))
 
     if has_private_inputs(event):

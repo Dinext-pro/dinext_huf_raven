@@ -58,6 +58,7 @@ def _create_users(state):
 
 
 def _create(state, model):
+    from dinext_huf_raven.bots import adopt_legacy_pair
     from dinext_huf_raven.setup import activate, provision
 
     _create_users(state)
@@ -69,6 +70,10 @@ def _create(state, model):
     # The installation helper defines exactly the same Huf tool allow-list as the real assistant.
     provision(raven_bot=state.bot, agent=state.agent, model=model, users=state.users)
     activate(state.bot, state.agent)
+    adopt_legacy_pair(state.agent, state.bot)
+    agent = frappe.get_doc("Agent", state.agent)
+    agent.allow_chat = 1
+    agent.save()
     with bridge.employee_context(state.users[0]):
         workspace = _insert("Raven Workspace", workspace_name=state.workspace, type="Private")
         for user in [state.users[1], state.bot]:
@@ -102,6 +107,8 @@ def _cleanup(state):
         _delete_where("Raven Channel", workspace=state.workspace, is_thread=1)
         _delete("Raven Workspace", state.workspace)
     _delete_users(state)
+    if frappe.db.table_exists("Dinext AI Bot"):
+        _delete_where("Dinext AI Bot", raven_bot=state.bot)
     _delete("Agent", state.agent)
     _delete("Raven Bot", state.bot)
     # Raven clears the bot link before deleting its user. Some v3 versions

@@ -89,6 +89,8 @@ def project_records(sources):
 
 def _reads(turn, checks, *, include_decisions=True):
     actor = frappe.session.user == turn.requester_user
+    if checks.get("requester_only") and not actor:
+        return False
     for check in checks.get("reads", []):
         if check.get("kind") in ("proposal", "receipt") and not include_decisions:
             continue
@@ -154,6 +156,9 @@ def require_decision_context(event):
 
 def _view(event):
     result = {"protected": True, "text": "", "records": [], "files": [], "actions": []}
+    checks = json.loads(event.access_checks or "{}")
+    if checks.get("requester_only") and frappe.session.user != event.requester_user:
+        return result
     complete = True
     decision_context_visible = True
     original_readable = False

@@ -22,7 +22,7 @@ from raven.api.search import get_search_result
 from raven.notification import push_disabled
 from werkzeug.exceptions import Forbidden
 
-from dinext_huf_raven import bridge, business, business_reports, cards, delivery
+from dinext_huf_raven import bots, bridge, business, business_reports, cards, delivery
 from dinext_huf_raven.tests import acceptance
 
 
@@ -112,6 +112,10 @@ def _exercise(tag):
     config = frappe._dict(enabled=1, agent=agent.name, raven_bot=bot.name)
     marker = "private-erp-" + tag
     with _local_settings(config):
+        bots.adopt_legacy_pair(agent.name, bot.name)
+        agent.allow_chat = 1
+        agent.persist_conversation = 1
+        agent.save()
         with bridge.employee_context(alice):
             workspace = acceptance._insert("Raven Workspace", workspace_name="Card QA " + tag, type="Private")
             channel = acceptance._insert("Raven Channel", channel_name="card-qa", workspace=workspace.name, type="Private")

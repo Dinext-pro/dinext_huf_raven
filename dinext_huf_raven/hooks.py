@@ -5,8 +5,27 @@ app_description = "Use Huf assistants in Raven with the employee's Frappe permis
 app_email = "info@dinext.ru"
 required_apps = ["raven", "huf"]
 
-doc_events = {"Raven Message": {"after_insert": "dinext_huf_raven.bridge.on_message"}}
-scheduler_events = {"cron": {"* * * * *": ["dinext_huf_raven.bridge.recover"]}}
+doc_events = {
+    "Raven Message": {"after_insert": "dinext_huf_raven.bridge.on_message"},
+    "Agent": {
+        "on_update": "dinext_huf_raven.bots.on_agent_update",
+        "on_trash": "dinext_huf_raven.bots.on_agent_trash",
+        "before_rename": "dinext_huf_raven.bots.before_agent_rename",
+        "after_rename": "dinext_huf_raven.bots.after_agent_rename",
+    },
+    "Dinext AI Settings": {"on_update": "dinext_huf_raven.bots.on_settings_update"},
+}
+scheduler_events = {
+    "cron": {
+        "* * * * *": ["dinext_huf_raven.bridge.recover", "dinext_huf_raven.bots.reconcile"],
+    }
+}
+override_whitelisted_methods = {
+    "raven.api.raven_users.get_list": "dinext_huf_raven.catalog.get_raven_users",
+    "raven.api.raven_channel.create_direct_message_channel": "dinext_huf_raven.catalog.create_direct_message_channel",
+}
+permission_query_conditions = {"Raven User": "dinext_huf_raven.catalog.raven_user_condition"}
+has_permission = {"Raven User": "dinext_huf_raven.catalog.raven_user_permission"}
 huf_tools = "dinext_huf_raven.registry.TOOLS"
 
 raven_message_card = "dinext_huf_raven.cards.get_message_card"
@@ -16,4 +35,5 @@ raven_transcribe_draft = "dinext_huf_raven.dictation.transcribe"
 final_has_permission = {"File": ["dinext_huf_raven.cards.file_permission"]}
 after_request = ["dinext_huf_raven.cards.private_headers"]
 
-after_migrate = ["dinext_huf_raven.setup.migrate_delivery_instructions"]
+after_migrate = ["dinext_huf_raven.setup.migrate_delivery_instructions", "dinext_huf_raven.bots.reconcile"]
+after_install = ["dinext_huf_raven.bots.reconcile"]

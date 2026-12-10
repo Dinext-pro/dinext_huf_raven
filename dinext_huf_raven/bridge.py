@@ -314,16 +314,18 @@ def _reconcile(event, stale=False):
 
 
 def _execute(event):
-    from dinext_huf_raven import actions, setup
+    from dinext_huf_raven import actions, bots, setup
     from huf.ai.agent.integration import run_agent_sync
 
     route = authorize_event(event)
-    agent = setup.check_agent(event.agent)
-    if not agent.persist_conversation:
-        denied()
+    legacy = bots.is_legacy_bot(route.bot.name)
+    if legacy:
+        setup.check_agent(event.agent)
     checks = json.loads(event.access_checks or "{}")
     checks["source"] = source_digest(route, include_context=bool(checks.get("route_version")))
     checks["linked_document"] = any(m.link_document for m in (route.message, *route.context_messages))
+    if not (legacy or route.direct):
+        checks["requester_only"] = True
     _update(event, status="Running", access_checks=json.dumps(checks))
     # A confirmation may roll back a rejected ERP operation independently of the ingress claim.
     frappe.db.commit()
@@ -341,7 +343,8 @@ def _execute(event):
         # Preparing a conversation can replay earlier reports. Check the current
         # source and input files in a fresh transaction before the model sees them.
         route = authorize_event(frappe.get_doc(EVENT, event.name))
-        setup.check_agent(event.agent)
+        if legacy:
+            setup.check_agent(event.agent)
         try:
             run_agent_sync(
                 agent_name=event.agent, prompt=_prompt(route), channel_id=PRIVATE_CHANNEL,
