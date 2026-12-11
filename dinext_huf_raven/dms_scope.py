@@ -178,11 +178,19 @@ def in_area(source, area):
     return True
 
 
+def _words(text):
+    return " ".join(re.findall(r"\w+", (text or "").casefold()))
+
+
 def resolve_document(document, areas):
-    """Match only exact identifiers, numbers and titles from the visible DMS catalog."""
+    """Prefer exact IDs, numbers and titles, then a unique whole phrase in a visible title."""
     from dinext_dms import catalog, semantic
 
-    found = set()
+    exact, titles = set(), set()
+    value = document.strip().casefold()
+    phrase = _words(value)
+    if not phrase:
+        raise Clarify
     for area in areas:
         selected = {k: v for k, v in area.items() if k not in ("folder", "folder_creation", "folder_mode")}
         physical = semantic.folder_scope(area)
@@ -192,13 +200,16 @@ def resolve_document(document, areas):
         while start is not None:
             page = catalog.list_documents(**selected, physical_folders=physical, start=start, scan_start=scan)
             for item in page["items"]:
-                if any((item.get(key) or "").casefold() == document.casefold()
+                if any((item.get(key) or "").casefold() == value
                        for key in ("document", "document_number", "title")):
-                    found.add(item["name"])
-                    if len(found) > 1:
+                    exact.add(item["name"])
+                    if len(exact) > 1:
                         raise Clarify
+                elif len(titles) < 2 and f" {phrase} " in f" {_words(item.get('title'))} ":
+                    titles.add(item["name"])
             start, scan = page["next"], page.get("next_scan", 0)
-    if not found:
+    found = exact or titles
+    if len(found) != 1:
         raise Clarify
     return found.pop()
 

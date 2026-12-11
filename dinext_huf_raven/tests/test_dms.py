@@ -150,7 +150,7 @@ class TestSearch(TestCase):
         with patch.dict(sys.modules, {"dinext_dms": mod}):
             with self.assertRaises(scope.Clarify):
                 scope.selection(route, None, "Project", "Beta")
-            message.update(link_doctype="Revision", link_document="old", text=scope.REVISION_PATH + "current")
+            message.update(link_doctype="Revision", link_document="old", text="<p>" + scope.REVISION_PATH + "current</p>")
             with self.assertRaises(scope.Clarify):
                 scope.selection(route, None, None, None)
 
@@ -262,3 +262,21 @@ class TestSearch(TestCase):
             with self.assertRaises(frappe.PermissionError):
                 search.bridge._check_reads(event)
             self.assertEqual(check.call_args.args[1], "source")
+
+    def test_short_title_requires_a_unique_whole_phrase_inside_visible_catalog(self):
+        import sys
+
+        catalog = Mock()
+        fake = SimpleNamespace(semantic=self.engine, catalog=catalog)
+        self.engine.folder_scope.return_value = None
+        page = {"items": [{"document": "id", "name": "a", "title": "Положение «Северный маяк»"}], "next": None}
+        catalog.list_documents.return_value = page
+        with patch.dict(sys.modules, {"dinext_dms": fake}):
+            self.assertEqual(scope.resolve_document("северный маяк", [{"category": "regulations"}]), "a")
+            self.assertEqual(catalog.list_documents.call_args.kwargs["category"], "regulations")
+            with self.assertRaises(scope.Clarify):
+                scope.resolve_document("мая", [{}])
+            page["items"].append({"document": "second", "name": "b", "title": "План Северный маяк"})
+            with self.assertRaises(scope.Clarify):
+                scope.resolve_document("северный маяк", [{}])
+            self.assertEqual(scope.resolve_document("План Северный маяк", [{}]), "b")
