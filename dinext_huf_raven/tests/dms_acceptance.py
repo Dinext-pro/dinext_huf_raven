@@ -88,6 +88,22 @@ def fixture():
         _grant(state, 0)
         _grant(state, 1)
         if os.environ.get("DINEXT_RAVEN_DMS_SETTINGS") == "1":
+            # Frappe hides empty read-only tables. Use an inactive test agent so
+            # no real agent has its permissions or search area changed.
+            from dinext_dms.constants import CATEGORY as category_type
+
+            template = frappe.get_doc("Agent", state.agent)
+            sample = qa._insert("Agent", agent_name="Raven Scope QA " + state.tag, disabled=1, allow_chat=0,
+                                agent_modality="Text", provider=template.provider, model=template.model,
+                                instructions="Inactive settings fixture.")
+            settings = frappe.get_single(qa.SETTINGS)
+            sample_row = settings.append("dms_scopes", {
+                "agent": sample.name, "company": frappe.db.get_value("Project", corporate.PROJECT, "company"),
+                "category_type": category_type, "category": CATEGORY,
+            })
+            settings.validate()
+            sample_row.db_insert()
+            frappe.clear_document_cache(qa.SETTINGS, qa.SETTINGS)
             # Read only this form with a disposable user. Never grant a system role.
             frappe.share.add(qa.SETTINGS, qa.SETTINGS, user=state.users[0], read=1, notify=0)
             frappe.db.commit()

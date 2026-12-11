@@ -167,6 +167,14 @@ def _cleanup(state):
     frappe.db.commit()
     shares = [name for name in (state.task, state.get("delete_task")) if name]
     grant = frappe.get_meta("Agent").get_field("allowed_users").options
+    sample = "Raven Scope QA " + state.tag
+    if frappe.db.exists("Agent", {"name": sample, "disabled": 1, "allow_chat": 0}):
+        frappe.db.delete("Dinext AI Document Scope", {
+            "parent": acceptance.SETTINGS, "parenttype": acceptance.SETTINGS,
+            "parentfield": "dms_scopes", "agent": sample,
+        })
+        frappe.clear_document_cache(acceptance.SETTINGS, acceptance.SETTINGS)
+        acceptance._delete("Agent", sample)
     for user in state.users:
         acceptance._delete_where("User Permission", user=user, allow="Project", for_value=PROJECT)
         frappe.db.delete("Project Team Details", {

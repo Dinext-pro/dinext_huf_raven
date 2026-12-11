@@ -216,3 +216,49 @@ class TestSearch(TestCase):
         with patch.dict(sys.modules, {"dinext_dms": fake}):
             self.assertFalse(scope.in_area(row, {}))
         self.engine.readable.assert_called_once_with(row, {"previous/folder"})
+
+    def test_no_evidence_and_unavailable_service_override_ungrounded_model_text(self):
+        event = frappe._dict(name="source")
+        with patch.object(frappe, "db", Mock()) as db, patch.object(search, "_", side_effect=str):
+            outcomes = []
+            for status in ("empty", "error", "clarify"):
+                db.get_value.return_value = json.dumps({
+                    "reads": [{"module": "dms", "sources": [], "status": status, "selection": {}}]
+                })
+                text = cards.response(event, "unverified claim [SOURCE 1]")
+                self.assertEqual(text, search._message(status))
+                self.assertNotIn("unverified", text)
+                outcomes.append(text)
+            self.assertEqual(len(set(outcomes)), 3)
+
+    def test_ambiguous_document_titles_require_a_choice(self):
+        import sys
+
+        catalog = Mock()
+        catalog.list_documents.return_value = {"items": [
+            {"document": "a", "name": "v1", "title": "Same"},
+            {"document": "b", "name": "v2", "title": "Same"},
+        ], "next": None}
+        self.engine.folder_scope.return_value = None
+        fake = SimpleNamespace(semantic=self.engine, catalog=catalog)
+        with patch.dict(sys.modules, {"dinext_dms": fake}):
+            with self.assertRaises(scope.Clarify):
+                scope.resolve_document("Same", [{}])
+            self.assertEqual(scope.resolve_document("a", [{}]), "v1")
+
+    def test_unavailable_source_invalidates_history_even_when_uncited(self):
+        event = frappe._dict(name="previous", agent="agent", access_checks=json.dumps({"reads": [{
+            "module": "dms", "sources": [{"number": 1}, {"number": 2}], "selection": {},
+        }]}))
+        with patch.object(frappe, "flags", frappe._dict()), patch.object(scope, "recheck", return_value=False), \
+                patch.object(search.bridge, "denied", side_effect=frappe.PermissionError):
+            with self.assertRaises(frappe.PermissionError):
+                search.bridge._check_reads(event)
+
+    def test_reopening_a_fork_checks_parent_before_reusing_evidence(self):
+        event = frappe._dict(name="child", requester_user="author", access_checks='{"fork":"source"}')
+        with patch.object(search.bridge, "authorize_event"), \
+                patch("dinext_huf_raven.chat_scope.conversation_for", side_effect=frappe.PermissionError) as check:
+            with self.assertRaises(frappe.PermissionError):
+                search.bridge._check_reads(event)
+            self.assertEqual(check.call_args.args[1], "source")
