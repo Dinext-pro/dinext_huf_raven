@@ -28,7 +28,8 @@ run("Document answers in the corporate QA channel", () => {
     const visible = (id) => {
         message(id).first().scrollIntoView();
         card(id).should("be.visible").and("contain.text", fixture.code);
-        card(id).find('a[href="' + reference() + '"]').should("contain.text", "Кобальтовый маяк");
+        card(id).find('a[href="' + reference() + '"]').scrollIntoView().should("be.visible").and("contain.text", "Кобальтовый маяк");
+        card(id).then(($el) => $el[0].scrollIntoView({ block: "center" }));
     };
 
     before(() => cy.task("assistantFixture", { language: "ru" }, { log: false }).then((value) => {
@@ -37,6 +38,7 @@ run("Document answers in the corporate QA channel", () => {
     beforeEach(watchComposer);
 
     it("answers a natural question with the effective DMS revision for both authorized readers", () => {
+        cy.viewport(1580, 1024);
         cy.login(0);
         visit(channel());
         editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
@@ -49,6 +51,10 @@ run("Document answers in the corporate QA channel", () => {
             expect(event.replyChannel).to.equal(fixture.channel);
             expect(event.runStatus).to.equal("Success");
             expect(event.sharedContent).not.to.include(fixture.code).and.not.to.include(fixture.corpus.current);
+            cy.document({ log: false }).then((doc) => {
+                const shown = doc.querySelector('[data-message-id="' + event.reply + '"]');
+                cy.task("assistantProgress", "Reply visible at receipt before permalink " + Boolean(shown));
+            });
             // Open the delivered message with the same permalink used in the ERP acceptance suite.
             visit(channel() + "?message_id=" + part(event.reply));
             visible(event.reply);

@@ -40,7 +40,7 @@ def seed():
         if not frappe.db.exists(c.CATEGORY, category):
             frappe.get_doc({"doctype": c.CATEGORY, "category_name": category, c.CATEGORY_MODE: c.ARCHIVE,
                             "roles_with_access": [{"role": role}]}).insert()
-        op = "dinext-raven-rag-" + corporate.PROJECT + "-" + key
+        op = "dinext-raven-rag-v2-" + corporate.PROJECT + "-" + key
         existing = frappe.db.get_value(c.REVISION, {"ingest_key": validated_operation("ingest", op)})
         if existing:
             row = frappe.get_doc(c.REVISION, existing)
@@ -52,6 +52,10 @@ def seed():
                          category=category, management_mode=c.ARCHIVE, primary_doctype="Project",
                          primary_name=corporate.PROJECT)
             register_archive(row.name, op + "-submit")
+        # A site can have a dedicated DMS service. Refuse mismatched bench
+        # environments before sending an unrelated question to the model.
+        if not frappe.db.exists(c.VERSION, row.source_version_id):
+            raise RuntimeError("Run acceptance with the DMS environment of the localhost web service and its worker.")
         result[key] = row.name
         if key == "old":
             result["document"] = row.document
@@ -300,17 +304,34 @@ def _lifecycle(state, event):
     assert CODE in _read(alice, receipt)["text"]
 
 
-def recovery():
+def _idle_worker(unit, queue):
+    """Refuse to stop a different bench's worker or interrupt another queue."""
+    from rq import Worker
+    from rq.queue import Queue
+    from dinext_huf_raven.tests.corporate_voice import _service
+
+    workers = Worker.all(queue=queue)
+    if len(workers) != 1 or _service(unit, "is-active") != "active":
+        raise RuntimeError("The test needs a single active consumer of the site's long queue.")
+    worker = workers[0]
+    before = _service(unit, "show", "--property=MainPID", "--value")
+    if before != str(worker.pid):
+        raise RuntimeError("The selected unit does not serve this site's queue.")
+    for name in worker.queue_names():
+        served = Queue(name, connection=queue.connection)
+        if served.count or served.started_job_registry.count:
+            raise RuntimeError("Wait for the site's worker to be idle.")
+    return before
+
+
+def recovery(worker_unit="dinext-worker-queue@long.service"):
     """Restart only the configured idle long worker around a real Raven send."""
     from frappe.utils.background_jobs import get_queue, is_job_enqueued
     from dinext_huf_raven.tests.corporate_voice import _service
 
     with fixture() as state:
-        unit = "dinext-worker-queue@long.service"
-        queue = get_queue("long")
-        if queue.count or queue.started_job_registry.count or _service(unit, "is-active") != "active":
-            raise RuntimeError("Wait for the normal long worker to be idle.")
-        before = _service(unit, "show", "--property=MainPID", "--value")
+        unit = worker_unit
+        before = _idle_worker(unit, get_queue("long"))
         try:
             _service(unit, "stop")
             source = qa._send(state, state.users[0], state.channel, QUESTION, mention=True)
@@ -333,7 +354,7 @@ def working():
 
     with fixture() as state:
         alice, bob = state.users
-        op = "dinext-raven-rag-" + corporate.PROJECT + "-working"
+        op = "dinext-raven-rag-v2-" + corporate.PROJECT + "-working"
         title = "Рабочая инструкция Сапфировый маяк"
         marker = "SAFIR-3862"
         name = frappe.db.get_value(c.REVISION, {"ingest_key": validated_operation("ingest", op)})

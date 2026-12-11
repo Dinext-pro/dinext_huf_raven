@@ -134,6 +134,9 @@ class TestSearch(TestCase):
         checks["reads"].append({"module": "analytics"})
         self.assertFalse(cards.shareable(None, checks))
 
+    def test_card_keeps_identifiers_when_removing_markdown_emphasis(self):
+        self.assertEqual(cards.clean("**QA_TEST_1** [SOURCE 2]", [{"number": 2}]), "QA_TEST_1 [2]")
+
     def test_reference_spoofing(self):
         answer = "Alpha [SOURCE 1] [SOURCE 9] [fake](/app/fake) https://outside.invalid"
         visible = cards.clean(answer, [{"number": 1}])
@@ -280,3 +283,28 @@ class TestSearch(TestCase):
             with self.assertRaises(scope.Clarify):
                 scope.resolve_document("северный маяк", [{}])
             self.assertEqual(scope.resolve_document("План Северный маяк", [{}]), "b")
+
+
+class TestAcceptanceRuntime(TestCase):
+    def test_refuse_another_worker_or_a_busy_sibling_queue(self):
+        from dinext_huf_raven.tests import dms_acceptance as qa
+
+        worker = Mock(pid=41)
+        worker.queue_names.return_value = ["site:long", "site:default"]
+        queues = {name: Mock(count=0, started_job_registry=Mock(count=0)) for name in worker.queue_names()}
+        with (patch("rq.Worker.all", return_value=[worker]) as workers,
+              patch("rq.queue.Queue", side_effect=lambda name, **_: queues[name]),
+              patch("dinext_huf_raven.tests.corporate_voice._service",
+                    side_effect=lambda _, action, *args: "active" if action == "is-active" else "41")):
+            queue = queues["site:long"]
+            self.assertEqual(qa._idle_worker("site.service", queue), "41")
+            worker.pid = 42
+            with self.assertRaises(RuntimeError):
+                qa._idle_worker("site.service", queue)
+            worker.pid = 41
+            queues["site:default"].started_job_registry.count = 1
+            with self.assertRaises(RuntimeError):
+                qa._idle_worker("site.service", queue)
+            workers.return_value = [worker, Mock()]
+            with self.assertRaises(RuntimeError):
+                qa._idle_worker("site.service", queue)

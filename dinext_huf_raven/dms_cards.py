@@ -22,7 +22,9 @@ def clean(text, sources):
     def replace(match):
         n = int(match[1])
         return f"[{n}]" if n in valid else ""
-    return _MARKER.sub(replace, _LINK.sub(lambda m: m[1] or "", text or "")).strip()
+    visible = _MARKER.sub(replace, _LINK.sub(lambda m: m[1] or "", text or ""))
+    # Raven displays this field verbatim. Keep underscores and other identifier characters.
+    return re.sub(r"\*\*([^*\n]+)\*\*", r"\1", visible).strip()
 
 
 def follow_up(event, checks):
