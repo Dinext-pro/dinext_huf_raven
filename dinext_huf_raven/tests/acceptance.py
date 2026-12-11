@@ -407,6 +407,74 @@ def run_corporate_conversations(model=None):
         }
 
 
+def run_corporate_panel(model=None):
+    """Exercise personal Huf chat controls with rollback on the localhost QA site."""
+    from dinext_huf_raven import chat
+    from dinext_huf_raven.tests.corporate_acceptance import fixture as corporate_fixture
+
+    with corporate_fixture(model) as state:
+        employee, peer = state.users
+        dm = state.dms[0]
+        marker = "DINEXT_PANEL_QA_OK"
+        source = _send(state, employee, dm, f"Reply with {marker}.")
+        receipt = _browser_request(state, {"command": "receipt", "source": source})
+        name = receipt["conversation"]
+        assert receipt["runStatus"] == "Success" and receipt["replyChannel"] == dm
+
+        def pinned():
+            return any(row.name == name and row.pinned for row in chat.window(dm)["conversations"])
+
+        try:
+            with bridge.employee_context(employee):
+                initial = chat.window(dm)
+                assert initial["active"] == name
+                reply = next(row for row in initial["history"] if row["role"] == "assistant")
+                feedback = chat.action(dm, "feedback", conversation=name, payload={
+                    "message": reply["name"], "feedback": "Thumbs Up",
+                })
+                assert frappe.db.get_value("Agent Run Feedback", feedback["name"], "feedback") == "Thumbs Up"
+                rated = chat.window(dm, conversation=name)["history"]
+                assert any(row["name"] == reply["name"] and row.get("feedback") == "Thumbs Up" for row in rated)
+                title = "Huf panel " + state.tag
+                chat.action(dm, "rename", conversation=name, payload={"title": title})
+                assert frappe.db.get_value("Agent Conversation", name, "title") == title
+                native_pin = chat.action(dm, "pin", conversation=name)
+                assert native_pin["conversation"] == name and pinned()
+                chat.action(dm, "unpin", conversation=name)
+                assert not pinned()
+
+                allowed_projects = initial["can_create_project"]
+                if allowed_projects:
+                    project = chat.action(dm, "create_project", payload={"title": title})
+                    moved = chat.action(dm, "move", conversation=name, payload={"project": project["name"]})
+                    assert moved["project"] == project["name"]
+
+                fork = chat.action(dm, "fork", conversation=name, payload={"mode": "full_history"})["conversation"]
+                assert fork != name
+                history = chat.window(dm, conversation=fork)["history"]
+                assert any(row["role"] == "assistant" and marker in row["content"] for row in history)
+                new = chat.action(dm, "new")["conversation"]
+                assert new not in {fork, name} and chat.window(dm)["active"] == new
+
+            with bridge.employee_context(peer):
+                try:
+                    chat.action(state.dms[1], "open", conversation=fork)
+                except frappe.PermissionError:
+                    pass
+                else:
+                    raise AssertionError("Another employee opened the personal Huf fork.")
+
+            return {
+                "rename_pin_and_unpin": True,
+                "feedback": True,
+                "project_create_and_move": allowed_projects,
+                "fork_and_history": True,
+                "new_chat_and_employee_isolation": True,
+            }
+        finally:
+            frappe.db.rollback()
+
+
 def _browser_request(state, request):
     """Cypress talks over local stdin. No fixture management endpoint is exposed on the site."""
     if request["command"] == "fixture":

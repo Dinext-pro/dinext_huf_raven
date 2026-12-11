@@ -4,6 +4,8 @@ from contextlib import nullcontext
 
 import frappe
 from frappe import _
+from pypika import Case
+from pypika.functions import Max
 from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirmation
 from huf.ai.agent import chat as huf_chat
 from huf.ai.voice import api as voice_api
@@ -14,7 +16,7 @@ from dinext_huf_raven.chat_scope import (
 )
 from dinext_huf_raven.raven_context import EVENT, denied
 
-RECENTS = ("name", "title", "pinned", "project", "modified", "model")
+RECENTS = ("name", "title", "project", "modified", "model")
 EVENTS = ("name", "source_message", "huf_conversation", "huf_run", "status", "modified")
 FORK_MODES = {"full_history", "summary", "last_output"}
 
@@ -28,13 +30,30 @@ def _events(scope, limit=10):
 
 
 def _recents(scope, names):
-    filters = {"agent": scope.agent.name, "owner": scope.user, "status": "Active"}
-    if not scope.channel.is_direct_message:
-        if not names:
-            return []
-        filters["name"] = ["in", names]
-    return frappe.get_all(CONVERSATION, filters=filters, fields=RECENTS, order_by="pinned desc, modified desc", limit=25)
+    if not scope.channel.is_direct_message and not names:
+        return []
 
+    conversation = frappe.qb.DocType(CONVERSATION)
+    pin = frappe.qb.DocType("Conversation Pin")
+    pins = (
+        frappe.qb.from_(pin)
+        .select(pin.conversation, Max(pin.pinned_at).as_("pinned_at"))
+        .where(pin.user == scope.user)
+        .groupby(pin.conversation)
+    ).as_("raven_pins")
+    is_pinned = Case().when(pins.pinned_at.isnotnull(), 1).else_(0)
+    query = (
+        frappe.qb.from_(conversation)
+        .left_join(pins).on(pins.conversation == conversation.name)
+        .select(*(conversation[field] for field in RECENTS), is_pinned.as_("pinned"))
+        .where((conversation.agent == scope.agent.name) & (conversation.owner == scope.user)
+               & (conversation.status == "Active"))
+        .orderby(is_pinned, pins.pinned_at, conversation.modified, order=frappe.qb.desc)
+        .limit(25)
+    )
+    if not scope.channel.is_direct_message:
+        query = query.where(conversation.name.isin(names))
+    return query.run(as_dict=True)
 
 def _active_conversation(scope, name):
     if not name:
@@ -77,7 +96,7 @@ def window(channel_id, bot_user=None, conversation=None):
     if active:
         with provenance.allow_conversation(active.name, scope.user):
             result.update({
-                "history": _visible_history(active.name),
+                "history": _panel_history(active.name, scope.user),
                 "artifacts": artifact_api.list_conversation_artifacts(active.name),
                 "confirmations": tool_confirmation.get_pending(active.name)["confirmations"],
             })
@@ -96,12 +115,28 @@ def _visible_history(name):
     history = []
     for item in huf_chat.get_history(name):
         row = records.get(item["conversation_index"])
+        role = "assistant" if item["role"] == "agent" else item["role"]
         if (
-            row and item["role"] in {"user", "assistant"}
+            row and role in {"user", "assistant"}
             and row.visibility not in {"internal", "hidden"}
             and row.record_kind not in {"tool_call", "tool_result", "system_note"}
         ):
-            history.append({**item, "name": row.name})
+            history.append({**item, "name": row.name, "role": role})
+    return history
+
+
+def _panel_history(conversation, user):
+    history = _visible_history(conversation)
+    replies = {row["name"]: row for row in history if row["role"] == "assistant"}
+    if replies:
+        feedback = frappe.get_all(
+            "Agent Run Feedback", filters={"owner": user, "agent_message": ["in", list(replies)]},
+            fields=["agent_message", "feedback"], order_by="creation desc, name desc",
+        )
+        for vote in feedback:
+            reply = replies.pop(vote.agent_message, None)
+            if reply is not None:
+                reply["feedback"] = vote.feedback
     return history
 
 

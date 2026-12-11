@@ -63,6 +63,27 @@ class TestRavenHufChat(unittest.TestCase):
             self.assertEqual(chat._stop(self.scope, {"event": event.name}), {"status": "cancelled"})
         self.assertEqual(db.set_value.call_args.args[2]["status"], "Denied")
 
+    def test_panel_keeps_visible_native_huf_agent_messages(self):
+        from dinext_huf_raven import chat
+
+        rows = [
+            frappe._dict(name="question", conversation_index=1, visibility="user_visible", record_kind="message"),
+            frappe._dict(name="answer", conversation_index=2, visibility="user_visible", record_kind="message"),
+            frappe._dict(name="private", conversation_index=3, visibility="internal", record_kind="message"),
+            frappe._dict(name="tool", conversation_index=4, visibility="user_visible", record_kind="tool_result"),
+        ]
+        history = [
+            {"role": "user", "conversation_index": 1, "content": "Question"},
+            {"role": "agent", "conversation_index": 2, "content": "Answer"},
+            {"role": "agent", "conversation_index": 3, "content": "Private text"},
+            {"role": "agent", "conversation_index": 4, "content": "Tool output"},
+        ]
+        with patch.object(frappe, "get_all", return_value=rows), \
+             patch.object(chat.huf_chat, "get_history", return_value=history):
+            visible = chat._visible_history("conversation")
+        self.assertEqual([(row["name"], row["role"]) for row in visible],
+                         [("question", "user"), ("answer", "assistant")])
+
     def test_realtime_session_can_start_without_an_existing_conversation(self):
         from dinext_huf_raven import chat
 
