@@ -365,6 +365,48 @@ def run_corporate(model=None):
         return {"provider": run.provider, "worker_delivered_channel_reply": True}
 
 
+def run_corporate_conversations(model=None):
+    """Exercise Raven delivery and isolation through the configured corporate provider and normal workers."""
+    from raven.api.threads import create_thread
+
+    from dinext_huf_raven.tests.corporate_acceptance import fixture as corporate_fixture
+
+    with corporate_fixture(model) as state:
+        alice, bob = state.users
+        provider = frappe.get_doc("Agent", state.agent).provider
+        marker = "DINEXT_THREAD_QA_OK"
+
+        def ask(user, destination, *, mention=False):
+            source = _send(state, user, destination, f"Ответь только {marker}.", mention=mention)
+            receipt = _browser_request(state, {"command": "receipt", "source": source})
+            assert receipt["replyChannel"] == destination
+            assert receipt["runStatus"] == "Success" and receipt["runProvider"] == provider
+            assert marker in receipt["sharedContent"]
+            return source, receipt
+
+        root, _ = ask(alice, state.channel, mention=True)
+        with bridge.employee_context(alice):
+            create_thread(root)
+        _member(root, bob)
+        frappe.db.commit()
+
+        _, first = ask(alice, root)
+        _, continuation = ask(alice, root)
+        assert continuation["conversation"] == first["conversation"]
+        _, different_employee = ask(bob, root)
+        assert different_employee["conversation"] != first["conversation"]
+
+        _, dm = ask(alice, state.dms[0])
+        assert dm["conversation"] != continuation["conversation"]
+        return {
+            "provider": provider,
+            "channel_mention": True,
+            "thread_continuation": True,
+            "thread_employee_isolation": True,
+            "direct_message": True,
+        }
+
+
 def _browser_request(state, request):
     """Cypress talks over local stdin. No fixture management endpoint is exposed on the site."""
     if request["command"] == "fixture":

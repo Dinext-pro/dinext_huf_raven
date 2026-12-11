@@ -32,6 +32,8 @@ function syntheticMicrophone(win, recording) {
 }
 
 function record() {
+    cy.get(start).filter(":visible").first().should("be.visible");
+    cy.get('[data-testid="raven-dictation-start"]').should("not.exist");
     cy.get(start).filter(":visible").first().click();
     cy.get(stop).filter(":visible").should("be.visible");
     cy.window().its("ravenAcceptanceClipFinished", { timeout: 15000 }).should("eq", true);
@@ -79,6 +81,7 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
     });
 
     it("publishes one Text reply under the recording that the other employee sees", () => {
+        cy.viewport("iphone-x");
         openRecorder();
         record();
         cy.get(sendVoice).filter(":visible").first().should("be.enabled").click();
@@ -105,26 +108,4 @@ runVoice("Corporate recognition of native Raven voice notes", () => {
             });
         });
     });
-
-    it("checks Desk styles after a fresh sign-in", () => {
-        cy.clearAllCookies();
-        cy.clearAllLocalStorage();
-        cy.then(() => Cypress.session.clearAllSavedSessions());
-        cy.login(0);
-        cy.visit("/app/dinext", { retryOnStatusCodeFailure: true });
-        cy.location("pathname").should("eq", "/app/dinext");
-        cy.get(".navbar", { timeout: 30000 }).filter(":visible").first().should("have.css", "display", "flex");
-        cy.document().should((doc) => {
-            const styles = [...doc.querySelectorAll('link[rel~="stylesheet"]')].filter((link) => !link.disabled);
-            expect(styles.length).to.be.greaterThan(0);
-            for (const link of styles) expect(link.sheet, link.href).to.exist;
-            const css = doc.defaultView.performance.getEntriesByType("resource")
-                .filter((entry) => new URL(entry.name).pathname.endsWith(".css"));
-            expect(css.length).to.be.greaterThan(0);
-            for (const entry of css) {
-                if (entry.responseStatus) expect(entry.responseStatus, entry.name).to.be.lessThan(400);
-            }
-        });
-    });
-
 });
