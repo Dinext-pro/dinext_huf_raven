@@ -11,6 +11,8 @@
   "agent",
   "enable_dictation",
   "dictation_agent",
+  "dms_section",
+  "dms_scopes",
   "provider_details",
   "yandex_folder_id",
   "yandex_account_id",
@@ -50,6 +52,19 @@
    "description": "Defaults to the Raven agent. Select its speech model in Huf."
   },
   {
+   "fieldname": "dms_section",
+   "fieldtype": "Section Break",
+   "label": "DMS Document Search",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "dms_scopes",
+   "fieldtype": "Table",
+   "options": "Dinext AI Document Scope",
+   "label": "Document Search Restrictions",
+   "description": "Assign dinext_search_dms in Huf. Without rows the agent can search all documents the employee can read. A document must match all fields in at least one row for that agent."
+  },
+  {
    "fieldname": "provider_details",
    "fieldtype": "Section Break",
    "label": "Provider Details"
@@ -77,7 +92,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-19 01:33:54.465718",
+ "modified": "2026-12-12 01:10:00.000000",
  "modified_by": "Administrator",
  "module": "Dinext Huf Raven",
  "name": "Dinext AI Settings",

@@ -176,6 +176,12 @@ def _cleanup(state):
         acceptance._delete_where("Raven Workspace Member", workspace=state.workspace, user=user)
         acceptance._delete_where("Raven Channel Member", channel_id=state.channel, user_id=user)
         acceptance._delete_where("DocShare", share_doctype="Task", share_name=["in", shares], user=user)
+        # The DMS fixture also shares these records. Include them in the existing retry
+        # and crash recovery path, scoped to the disposable accounts in this snapshot.
+        acceptance._delete_where("DocShare", share_doctype="Project", share_name=PROJECT, user=user)
+        acceptance._delete_where("DocShare", share_doctype="Company",
+                                 share_name=frappe.db.get_value("Project", PROJECT, "company"), user=user)
+        acceptance._delete_where("DocShare", share_doctype=acceptance.SETTINGS, share_name=acceptance.SETTINGS, user=user)
         frappe.db.delete(grant, {
             "parent": state.agent, "parenttype": "Agent", "parentfield": "allowed_users", "user": user,
         })

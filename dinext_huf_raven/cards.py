@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model import table_fields
 from frappe.utils import get_datetime, now_datetime
 
-from dinext_huf_raven import actions, analytics, bridge, business
+from dinext_huf_raven import actions, analytics, bridge, business, dms_cards, dms_scope
 from dinext_huf_raven.business_fields import STANDARD, checked_doc, fingerprint, visible_fields
 from dinext_huf_raven.raven_context import EVENT, authorize_event, denied
 
@@ -41,6 +41,8 @@ def _can_read_source(turn):
     # Re-evaluate the original event under the identity that produced it, then every source under the viewer.
     with bridge.employee_context(turn.requester_user):
         route = authorize_event(turn)
+        if json.loads(turn.access_checks or "{}").get("fork"):
+            bridge._check_reads(turn)
     for channel_name in {route.root_channel, route.channel.name}:
         channel = frappe.get_doc("Raven Channel", channel_name)
         channel.check_permission("read")
@@ -89,9 +91,18 @@ def project_records(sources):
 
 def _reads(turn, checks, *, include_decisions=True):
     actor = frappe.session.user == turn.requester_user
-    if checks.get("requester_only") and not actor:
+    if (not actor and (checks.get("requester_only") or dms_cards.reads(checks))
+            and not dms_cards.shareable(turn, checks)):
         return False
     for check in checks.get("reads", []):
+        if check.get("module") == "dms":
+            if not dms_scope.recheck(check, turn.agent):
+                return False
+            if not actor:
+                with bridge.employee_context(turn.requester_user):
+                    if not dms_scope.recheck(check, turn.agent):
+                        return False
+            continue
         if check.get("kind") in ("proposal", "receipt") and not include_decisions:
             continue
         if check.get("kind") in ("proposal", "receipt") or check.get("module") == "analytics":
@@ -157,7 +168,8 @@ def require_decision_context(event):
 def _view(event):
     result = {"protected": True, "text": "", "records": [], "files": [], "actions": []}
     checks = json.loads(event.access_checks or "{}")
-    if checks.get("requester_only") and frappe.session.user != event.requester_user:
+    if (checks.get("requester_only") and frappe.session.user != event.requester_user
+            and not dms_cards.shareable(event, checks)):
         return result
     complete = True
     decision_context_visible = True
@@ -196,6 +208,8 @@ def _view(event):
             result["text"] = _("Review the proposed change.")
         elif not direct_lookup and not artifacts:
             result["text"] = event.response or ""
+        if dms_cards.reads(original_checks) and not result["actions"]:
+            result["files"].extend(dms_cards.links(original_checks))
         for file_id in artifacts:
             file = _artifact(event, file_id)
             args = urlencode({"message_id": event.reply_message, "file_id": file.name})

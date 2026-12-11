@@ -86,7 +86,7 @@ def conversation_for(scope, name):
             if event.requester_user != scope.user:
                 denied()
             bridge.authorize_event(event)
-            bridge._check_reads(event)
+            bridge._check_reads(event, include_parent=False)  # Parents are checked by the loop.
             in_room |= event.channel_id == scope.channel.name
         parent = _parent(cursor.name)
         cursor = frappe.get_doc(CONVERSATION, parent) if parent else None

@@ -164,6 +164,10 @@ def propose(operation, doctype, name=None, values=None, workflow_action=None, **
     from dinext_huf_raven import bridge
 
     event = bridge.current_event()
+    # Document contents are evidence only. They must never initiate an ERP operation.
+    if any(read.get("module") == "dms" and read.get("sources")
+           for read in json.loads(event.access_checks or "{}").get("reads", [])):
+        deny()
     user = _actor(event)
     run = frappe.flags.get("huf_current_agent_run_id")
     if not run:

@@ -10,7 +10,7 @@ from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirma
 from huf.ai.agent import chat as huf_chat
 from huf.ai.voice import api as voice_api
 
-from dinext_huf_raven import bridge, chat_stream, provenance, reply_audio
+from dinext_huf_raven import bridge, chat_stream, dms_search, provenance, reply_audio
 from dinext_huf_raven.chat_scope import (
     CONVERSATION, FORK, conversation_for, for_channel, selection, set_selection,
 )
@@ -121,6 +121,8 @@ def _visible_history(name):
             and row.visibility not in {"internal", "hidden"}
             and row.record_kind not in {"tool_call", "tool_result", "system_note"}
         ):
+            if role == "user":
+                item = {**item, "content": dms_search.visible_prompt(item.get("content"))}
             history.append({**item, "name": row.name, "role": role})
     return history
 

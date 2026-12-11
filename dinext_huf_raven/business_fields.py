@@ -12,7 +12,7 @@ from frappe.model.workflow import get_workflow, get_workflow_name
 
 
 STANDARD = ("name", "owner", "creation", "modified", "modified_by", "docstatus")
-PRIVATE_APPS = {"dinext_huf_raven", "huf", "raven", "frappe_assistant_core"}
+PRIVATE_APPS = {"dinext_huf_raven", "huf", "raven", "frappe_assistant_core", "dinext_dms", "document_management"}
 FRAMEWORK_RECORDS = {"Address", "Contact", "ToDo", "Event", "Note", "Blog Post", "User",
                      "Dashboard", "Dashboard Chart"}
 SECRET_FIELD = re.compile(

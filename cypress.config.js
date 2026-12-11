@@ -67,6 +67,8 @@ module.exports = {
             config.env = {
                 ...config.env,
                 corporate,
+                dms: process.env.DINEXT_RAVEN_DMS === "1",
+                dmsSettings: process.env.DINEXT_RAVEN_DMS_SETTINGS === "1",
                 corporateChatOnly: corporate && process.env.DINEXT_RAVEN_CORPORATE_CHAT_ONLY === "1",
             };
             let fixture;
@@ -114,6 +116,8 @@ module.exports = {
             on("before:spec", closeFixture);
             const expectedTests = new Map([
                 ["raven_assistant.js", 5],
+                ["raven_dms.js", config.env.dms ? 1 : 0],
+                ["dms_settings.js", config.env.dmsSettings ? 1 : 0],
                 ["raven_corporate.js", corporate ? (config.env.ravenErpCase ? 1 : 5) : 0],
                 ["raven_dictation.js", corporate && !config.env.corporateChatOnly ? 2 : 0],
             ]);

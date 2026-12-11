@@ -34,6 +34,12 @@ The microphone adds a transcript to the original draft, preserving typed text an
 
 To use the Desk widget, turn on **Show Raven on Desk** in **Raven Settings** and give the employee the **Raven User** role. Open the Raven button on Desk.
 
+## Answering questions about DMS documents
+
+Assign the **App Provided** tool `dinext_search_dms` to selected Huf agents. In **Dinext AI Settings → Document Search** you can restrict each agent to a company, category or folder including its subfolders. A document must match every condition in at least one row for that agent. Without rows, the agent can search all effective revisions the employee can read. The adapter uses the existing index and **Document Management Settings**. Local text search handles disabled semantic search and empty results.
+
+Ask in a Raven DM, channel or thread, by text or voice. Paste the Desk link for an exact historical or working revision. The source link under the answer opens the verified revision. Select a model provider authorized to process document excerpts. Viewers need current access to the agent and every source. Removing the tool also hides previous document answers. Ordinary Raven chat works without DMS.
+
 ## Install on Frappe 15
 
 Use a WSL bench with Python 3.12, Node.js 22 and Raven 3.2. In the bench `apps` directory, check out Raven, Huf and this integration on `feat/dinext_ai` from Dinext-pro. Use the matching Frappe 15 branch from `Dinext-pro/dinext_platform`. Generated chart and report attachments require Dinext Platform’s managed File extension, which provides `insert_managed_file` and its protected file namespace. The hosted chat and Cypress checks use the published Frappe 15 revision. The WSL chart acceptance covers the managed File extension installed on that bench.

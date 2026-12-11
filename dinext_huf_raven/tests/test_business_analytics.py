@@ -87,7 +87,7 @@ class TestBusinessAnalytics(unittest.TestCase):
     def test_file_membership_and_live_content_are_checked_again(self):
         user = "employee@example.test"
         event = frappe._dict(requester_user=user)
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.object(frappe, "get_installed_apps", return_value=[]):
             path = Path(directory, "a.txt")
             path.write_bytes(b"First")
             doc = frappe._dict(name="file", file_name="a.txt", owner=user, is_private=1, attached_to_doctype="Raven Message",

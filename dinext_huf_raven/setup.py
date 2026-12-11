@@ -3,7 +3,7 @@ import os
 
 import frappe
 
-from dinext_huf_raven.registry import TOOLS
+from dinext_huf_raven.registry import DEFAULT_TOOLS, TOOLS
 
 YANDEX_ENDPOINT = "https://ai.api.cloud.yandex.net/v1"
 INSTRUCTIONS = """Answer the employee in the language of the Raven message. Use the
@@ -65,7 +65,7 @@ def provision(raven_bot, agent, model, users=None):
                 doc.append("allowed_users", {"user": user})
         else:
             doc.append("allowed_roles", {"role": "Huf User"})
-        for spec in TOOLS:
+        for spec in DEFAULT_TOOLS:
             ref = frappe.db.get_value("Agent Tool Function", {"tool_name": spec["tool_name"],
                                       "provider_app": "dinext_huf_raven"}, "name")
             if not ref:

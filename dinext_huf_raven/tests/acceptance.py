@@ -485,6 +485,8 @@ def _browser_request(state, request):
         return {
             **{key: state[key] for key in keys},
             "corporate": bool(state.corporate),
+            **({"corpus": state.corpus, "question": state.question, "code": state.code}
+               if state.get("corpus") else {}),
             "mayDeleteDisposable": state.get("may_delete_disposable"),
             "language": frappe.db.get_value("User", state.users[0], "language"),
             "bot": raven_user,
@@ -578,6 +580,8 @@ def _serve_browser():
         browser_fixture = fixture
         if os.environ.get("DINEXT_RAVEN_CORPORATE") == "1":
             from dinext_huf_raven.tests.corporate_acceptance import fixture as browser_fixture
+        if os.environ.get("DINEXT_RAVEN_DMS") == "1":
+            from dinext_huf_raven.tests.dms_acceptance import fixture as browser_fixture
         with browser_fixture() as state:
             for line in sys.stdin:
                 request = json.loads(line)

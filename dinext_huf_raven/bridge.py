@@ -182,12 +182,20 @@ def add_artifact(filename, content):
     return doc
 
 
-def _check_reads(event):
-    from dinext_huf_raven import analytics, business
+def _check_reads(event, *, include_parent=True):
+    from dinext_huf_raven import analytics, business, dms_scope
 
     checks = json.loads(event.access_checks or "{}")
+    if include_parent and checks.get("fork"):
+        from dinext_huf_raven.chat_scope import ChatScope, conversation_for
+        route = authorize_event(event)
+        conversation_for(ChatScope(route.channel, event.requester_user, route.agent, route.bot), checks["fork"])
     with _event_context(event, checking=True):
         for check in checks.get("reads", []):
+            if check.get("module") == "dms":
+                if not dms_scope.recheck(check, event.agent):
+                    denied()
+                continue
             recheck = analytics.recheck_disclosure if check.get("module") == "analytics" else business.recheck_disclosure
             if not recheck(check):
                 denied()
@@ -291,8 +299,11 @@ def _update(event, **values):
 
 
 def _finish(event, response):
+    from dinext_huf_raven import dms_cards
     from dinext_huf_raven.actions import render_for_event
 
+    if event.huf_run:
+        response = dms_cards.response(event, response)
     canonical = render_for_event(event)
     result = "\n\n".join(part for part in (response, canonical) if part)
     _update(event, status="Ready", response=result or _("Request completed."))
@@ -336,6 +347,14 @@ def _run_huf(event, route, conversation, transcript):
         "files": route.files,
         "client_idempotency_key": _run_key(event),
     }
+    from dinext_huf_raven import dms_search
+
+    with dms_search.prepare(event, route, params) as ready:
+        if ready:
+            _invoke_huf(event, route, params)
+
+
+def _invoke_huf(event, route, params):
     if route.direct and route.channel.is_direct_message and route.agent.run_immediately:
         from dinext_huf_raven.chat_stream import run
 
@@ -362,7 +381,7 @@ def _voice_prompt(event, source_file):
 
 
 def _execute(event):
-    from dinext_huf_raven import actions, bots, setup
+    from dinext_huf_raven import actions, bots, setup, dms_cards, dms_scope
 
     route = authorize_event(event)
     legacy = bots.is_legacy_bot(route.bot.name)
@@ -373,6 +392,10 @@ def _execute(event):
     checks["linked_document"] = any(m.link_document for m in (route.message, *route.context_messages))
     if not route.direct and (not legacy or route.voice_file):
         checks["requester_only"] = True
+    if dms_scope.available(route.agent):
+        checks["dms_enabled"] = True
+        checks["dms_markup"] = hashlib.sha256((route.message.text or "").encode()).hexdigest()
+        checks["dms_shareable"] = not route.files and dms_cards.attributable(route.agent)
     _update(event, status="Running", access_checks=json.dumps(checks))
     # A confirmation may roll back a rejected ERP operation independently of the ingress claim.
     frappe.db.commit()
@@ -391,6 +414,11 @@ def _execute(event):
                 _finish(event, result)
                 return
         conversation = _conversation(event)
+        from dinext_huf_raven.chat_scope import _parent
+        parent = _parent(conversation.name)
+        if parent:
+            checks.update(fork=parent, requester_only=True)
+            _update(event, access_checks=json.dumps(checks))
         _update(event, huf_conversation=conversation.name)
         # Huf itself commits during a run. Persist its precise recovery key before it can start.
         frappe.db.commit()
@@ -401,6 +429,10 @@ def _execute(event):
             setup.check_agent(event.agent)
         try:
             _run_huf(event, route, conversation, transcript)
+            if event.status == "Ready":
+                return
+        except (frappe.DoesNotExistError, frappe.PermissionError):
+            raise
         except Exception as error:
             # Discard a half-written transaction, then inspect Huf's durable outcome.
             frappe.db.rollback()

@@ -53,7 +53,7 @@ def read(event_id, user):
     try:
         if not authorize_event(event).direct:
             return None
-        bridge._check_reads(event)
+        bridge.check_disclosure(event)
         return frappe.cache().get_value(_key(event))
     except (RedisError, frappe.PermissionError, frappe.DoesNotExistError):
         return None

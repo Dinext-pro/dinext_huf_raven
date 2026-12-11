@@ -131,7 +131,11 @@ def analyze(mode, sources, expression=None, **runtime):
 
 
 def _file_bytes(event, file_id):
+    from dinext_huf_raven.dms_scope import managed_file
+
     doc = frappe.get_doc("File", identifier(file_id))
+    if managed_file(doc):
+        raise frappe.PermissionError
     if doc.is_folder or not local_file_url(doc.file_url) or not doc.has_permission("read"):
         deny()
     if doc.attached_to_doctype == "Raven Message":

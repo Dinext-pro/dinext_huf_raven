@@ -224,8 +224,10 @@ def _attached_file(message, user):
     })
     if not name:
         denied()
+    from dinext_huf_raven.dms_scope import managed_file
+
     doc = frappe.get_doc("File", name)
-    if doc.is_folder or not doc.has_permission("read", user=user):
+    if doc.is_folder or not doc.has_permission("read", user=user) or managed_file(doc):
         denied()
     return {
         "file_id": doc.name, "file_name": doc.file_name, "file_url": doc.file_url,
@@ -282,6 +284,9 @@ def authorize_event(event):
             route.voice_file = attachment
         else:
             route.files.append(attachment)
+    # The visible text of an anchor can stay unchanged while its target changes.
+    if checks.get("dms_markup") and hashlib.sha256((message.text or "").encode()).hexdigest() != checks["dms_markup"]:
+        denied()
     if checks.get("source") and checks["source"] != source_digest(route, include_context=bool(checks.get("route_version"))):
         denied()
     return route
