@@ -29,7 +29,7 @@ run("Document answers in the corporate QA channel", () => {
         message(id).first().scrollIntoView();
         card(id).should("be.visible").and("contain.text", fixture.code);
         card(id).find('a[href="' + reference() + '"]').scrollIntoView().should("be.visible").and("contain.text", "Кобальтовый маяк");
-        card(id).then(($el) => $el[0].scrollIntoView({ block: "center" }));
+        card(id).find('a[href="' + reference() + '"]').focus().should("have.focus");
     };
 
     before(() => cy.task("assistantFixture", { language: "ru" }, { log: false }).then((value) => {
@@ -38,7 +38,7 @@ run("Document answers in the corporate QA channel", () => {
     beforeEach(watchComposer);
 
     it("answers a natural question with the effective DMS revision for both authorized readers", () => {
-        cy.viewport(1580, 1024);
+        cy.viewport(1220, 700);
         cy.login(0);
         visit(channel());
         editor().click().type("@" + fixture.botLabel.split(" ").at(-1));
@@ -51,18 +51,18 @@ run("Document answers in the corporate QA channel", () => {
             expect(event.replyChannel).to.equal(fixture.channel);
             expect(event.runStatus).to.equal("Success");
             expect(event.sharedContent).not.to.include(fixture.code).and.not.to.include(fixture.corpus.current);
-            cy.document({ log: false }).then((doc) => {
-                const shown = doc.querySelector('[data-message-id="' + event.reply + '"]');
-                cy.task("assistantProgress", "Reply visible at receipt before permalink " + Boolean(shown));
-            });
+            // Receiving the answer in the active channel and reopening it are separate guarantees.
+            cy.get('[data-message-id="' + event.reply + '"]', { timeout: 90000 }).should("exist");
+            visible(event.reply);
+            cy.task("assistantProgress", "Live answer and verified link received before reopening");
             // Open the delivered message with the same permalink used in the ERP acceptance suite.
             visit(channel() + "?message_id=" + part(event.reply));
             visible(event.reply);
-            cy.screenshot("raven-dms-author", { capture: "viewport" });
+            cy.screenshot("raven-dms-author", { capture: "fullPage", scale: true });
             cy.login(1);
             visit(channel() + "?message_id=" + part(event.reply));
             visible(event.reply);
-            cy.screenshot("raven-dms-reader", { capture: "viewport" });
+            cy.screenshot("raven-dms-reader", { capture: "fullPage", scale: true });
             card(event.reply).find('a[href="' + reference() + '"]').invoke('removeAttr', 'target').click();
             cy.location("pathname").should("equal", reference());
             cy.window({log:false}).its("cur_frm.doc.name", { timeout: 180000, log: false }).should("equal", fixture.corpus.current);

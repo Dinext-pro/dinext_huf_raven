@@ -177,9 +177,15 @@ def run(stage="native"):
                 {"doctype": "Project", "name": state.project}]})
             matches = semantic.retrieve(QUESTION, selected, limit=6)
             assert {row["revision"] for row in matches} == {corpus["current"]}, "missing semantic result"
+            if stage == "native":
+                from dinext_huf_raven.dms_search import _config
+
+                text_hits = semantic.retrieve_text(CODE, selected, _config(), limit=6)
+                assert {hit["revision"] for hit in text_hits} == {corpus["current"]}
+                assert any(CODE in hit["content"] for hit in text_hits)
         if stage == "native":
             _native(state)
-            return {"chat": "passed", "semantic": True, "revision": corpus["current"]}
+            return {"chat": "passed", "semantic": True, "text": True, "revision": corpus["current"]}
         root, view, proof = ask(state, state.channel, QUESTION)
         assert any(corpus["current"] in link["url"] for link in view["files"]), view["files"]
         with bridge.employee_context(bob):
@@ -207,7 +213,7 @@ def run(stage="native"):
         return result
 
 
-def voice():
+def voice(shared=False):
     """A real Raven Voice message to the assistant through the default STT model."""
     import wave
     from pathlib import Path
@@ -215,20 +221,32 @@ def voice():
     from raven.api.raven_message import send_message_with_attachments
 
     with fixture() as state:
+        channel = state.dms[0]
+        if shared:
+            from raven.api.threads import create_thread
+
+            root, _, _ = ask(state, state.channel, QUESTION)
+            channel = root.source_message
+            with bridge.employee_context(state.users[0]):
+                create_thread(channel)
+            qa._member(channel, state.users[1])
+            frappe.db.commit()
         clip = Path(frappe.get_app_path("dinext_huf_raven")).parent / "cypress/fixtures/russian-dms.wav"
         with wave.open(str(clip)) as wav:
             seconds = wav.getnframes() / wav.getframerate()
         with bridge.employee_context(state.users[0]):
             audio = save_file(f"dms-{state.tag}.wav", clip.read_bytes(), None, None, is_private=1)
             rows = send_message_with_attachments(
-                state.dms[0], files=[{"file_url": audio.file_url, "voice": {"duration": seconds, "waveform": []}}],
+                channel, files=[{"file_url": audio.file_url, "voice": {"duration": seconds, "waveform": []}}],
                 send_silently=True,
             )
             source = next(row.name for row in rows if row.message_type == "Voice")
             frappe.db.commit()
-        event, view, proof = ask(state, state.dms[0], None, source=source)
+        event, view, proof = ask(state, channel, None, source=source)
         assert any(state.corpus["current"] in link["url"] for link in view["files"])
-        return {"voice": True, "delivery": event.delivery_mode, "search": proof}
+        if shared:
+            assert _read(state.users[1], event.reply_message) == view, "voice answer not shared in thread"
+        return {"voice": True, "thread_reader": bool(shared), "delivery": event.delivery_mode, "search": proof}
 
 
 def _read(user, message_id):
