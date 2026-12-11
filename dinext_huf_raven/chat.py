@@ -1,5 +1,7 @@
 """Raven extension actions reusing the current employee's Huf chat APIs."""
 
+from contextlib import nullcontext
+
 import frappe
 from frappe import _
 from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirmation
@@ -234,7 +236,8 @@ def _voice_session_key(session_id):
 
 def _start_voice(scope, selected):
     name = selected.name if selected else None
-    with provenance.allow_conversation(name, scope.user):
+    access = provenance.allow_conversation(name, scope.user) if name else nullcontext()
+    with access:
         response = voice_api.start_session(scope.agent.name, conversation_id=name)
     session_id = response.get("session_id")
     if session_id:
@@ -296,7 +299,10 @@ def action(channel_id, operation, bot_user=None, conversation=None, payload=None
     if operation == "new":
         if not scope.channel.is_direct_message:
             denied()
-        response = huf_chat.create_conversation(scope.agent.name, channel=bridge.PRIVATE_CHANNEL, project=data.get("project"))
+        with provenance.allow_conversation_creation(scope.user):
+            response = huf_chat.create_conversation(
+                scope.agent.name, channel=bridge.PRIVATE_CHANNEL, project=data.get("project"),
+            )
         return _pick(scope, response["conversation_id"])
     if operation == "end_voice":
         return _end_voice(scope, data.get("session_id"))

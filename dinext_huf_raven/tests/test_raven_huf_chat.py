@@ -62,3 +62,11 @@ class TestRavenHufChat(unittest.TestCase):
              patch.object(chat.bridge, "_run_record", return_value=None):
             self.assertEqual(chat._stop(self.scope, {"event": event.name}), {"status": "cancelled"})
         self.assertEqual(db.set_value.call_args.args[2]["status"], "Denied")
+
+    def test_realtime_session_can_start_without_an_existing_conversation(self):
+        from dinext_huf_raven import chat
+
+        with patch.object(chat.voice_api, "start_session", return_value={"session_id": "new"}) as start, \
+             patch.object(frappe, "cache", return_value=unittest.mock.Mock()):
+            self.assertEqual(chat._start_voice(self.scope, None), {"session_id": "new"})
+        start.assert_called_once_with("agent", conversation_id=None)

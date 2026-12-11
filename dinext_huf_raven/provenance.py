@@ -25,6 +25,7 @@ _REFERENCES = {
 _FILE_PARENTS = (CONVERSATION, *_REFERENCES)
 _MAX_FORK_DEPTH = 15
 _CONTEXT = ContextVar("dinext_raven_conversation_access", default=frozenset())
+_CREATION = ContextVar("dinext_raven_conversation_creation", default=None)
 
 
 def _is_raven_channel(value):
@@ -62,6 +63,18 @@ def allow_conversation(name, user):
         yield
     finally:
         _CONTEXT.reset(token)
+
+
+@contextmanager
+def allow_conversation_creation(user):
+    """Allow Frappe to evaluate a new conversation for the authorized Raven employee."""
+    if not user or _current_user(user) != user:
+        denied()
+    token = _CREATION.set((_site(), user))
+    try:
+        yield
+    finally:
+        _CREATION.reset(token)
 
 
 def _allowed_names(user):
@@ -163,6 +176,9 @@ def record_permission(doc, ptype=None, user=None, **kwargs):
     user = _current_user(user)
     allowed = _allowed_names(user) if user else set()
     if doc.doctype == CONVERSATION and _is_raven_channel(doc.get("channel")) and doc.name not in allowed:
+        if (ptype == "create" and doc.get("__islocal") and doc.owner == user
+                and _CREATION.get() == (_site(), user)):
+            return None
         return False
     for name in set(_record_conversations(doc)) - allowed:
         if protected_conversation(name):

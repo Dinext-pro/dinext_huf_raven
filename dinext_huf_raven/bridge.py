@@ -265,8 +265,11 @@ def _conversation(event):
             return conversation
     # Only reuse conversations recorded by this adapter. The upstream API also
     # accepts caller-supplied external_id; give each new session an opaque value.
+    from dinext_huf_raven import provenance
+
     external_id = secrets.token_hex(32)
-    return ConversationManager(event.agent, channel=PRIVATE_CHANNEL, external_id=external_id).create_new_conversation()
+    with provenance.allow_conversation_creation(event.requester_user):
+        return ConversationManager(event.agent, channel=PRIVATE_CHANNEL, external_id=external_id).create_new_conversation()
 
 
 def _prompt(route, transcript=None):

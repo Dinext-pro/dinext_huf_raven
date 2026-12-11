@@ -85,6 +85,21 @@ class TestRavenConversationProvenance(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             provenance.check_huf_conversation("raven", "alice")
 
+    def test_raven_creation_preserves_frappe_permission_and_does_not_expose_history(self):
+        new = frappe._dict({
+            "doctype": "Agent Conversation", "name": None, "channel": bridge.PRIVATE_CHANNEL,
+            "owner": "alice", "__islocal": True,
+        })
+        self.assertIs(provenance.record_permission(new, "create", "alice"), False)
+        with provenance.allow_conversation_creation("alice"):
+            self.assertIsNone(provenance.record_permission(new, "create", "alice"))
+            self.assertIs(provenance.record_permission(new, "read", "alice"), False)
+            self.assertIs(provenance.record_permission(new, "create", "bob"), False)
+            self.assertIs(provenance.record_permission(self.conversations["raven"], "create", "alice"), False)
+            new.owner = "bob"
+            self.assertIs(provenance.record_permission(new, "create", "alice"), False)
+        self.assertIs(provenance.record_permission(new, "create", "alice"), False)
+
     def test_bridge_context_cannot_authorize_another_owner_or_conversation(self):
         self.flags.dinext_ai_event = "event"
         self.assertIs(provenance.check_huf_conversation("raven", "alice"), True)
