@@ -46,7 +46,10 @@ def _check_channel(channel_id, user):
 
 
 def settings():
-    _employee()
+    try:
+        _employee()
+    except frappe.PermissionError:
+        return {"enabled": False}
     config = frappe.get_single("Dinext AI Settings")
     enabled = False
     if config.enabled and config.enable_dictation:

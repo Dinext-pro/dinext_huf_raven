@@ -27,6 +27,17 @@ class TestDictation(unittest.TestCase):
                 dictation.transcribe("channel", "voice.wav", "data")
             recognize.assert_called_once()
 
+    def test_ineligible_users_can_check_settings_but_cannot_transcribe(self):
+        from dinext_huf_raven import dictation
+
+        for user in ("Administrator", "without-raven-profile@example.invalid"):
+            with self.subTest(user=user), \
+                 patch.object(frappe, "session", new=frappe._dict(user=user)), \
+                 patch.object(frappe, "db", new=frappe._dict(exists=lambda *args: False)):
+                self.assertFalse(dictation.settings()["enabled"])
+                with self.assertRaises(frappe.PermissionError):
+                    dictation.transcribe("channel", "voice.wav", "data")
+
     def test_access_is_checked_again_after_provider_returns(self):
         from dinext_huf_raven import dictation
         config = frappe._dict(enabled=1, enable_dictation=1, agent="chat")
