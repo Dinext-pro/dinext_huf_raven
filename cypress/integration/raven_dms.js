@@ -59,6 +59,8 @@ run("Document answers in the corporate QA channel", () => {
             visit(channel() + "?message_id=" + part(event.reply));
             visible(event.reply);
             cy.screenshot("raven-dms-author", { capture: "fullPage", scale: true });
+            // Leave Raven before switching users so its pending requests cannot reset the next session.
+            cy.visit("/login");
             cy.login(1);
             visit(channel() + "?message_id=" + part(event.reply));
             visible(event.reply);
