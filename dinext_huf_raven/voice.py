@@ -29,10 +29,9 @@ def _speech_agent():
 
 
 def _publish_bot(agent):
-    from dinext_huf_raven.bots import bot_for_agent
+    from dinext_huf_raven.bots import transcription_bot
 
-    config = frappe.get_single("Dinext AI Settings")
-    bot = bot_for_agent(config.agent or agent.name)
+    bot = transcription_bot(frappe.get_single("Dinext AI Settings"), agent.name)
     if not bot:
         denied()
     return bot
@@ -164,13 +163,7 @@ def _recognize(agent, file_doc, language):
 
 def _speech_for_event(event):
     config = frappe.get_single("Dinext AI Settings")
-    agent = frappe.get_doc("Agent", event.agent)
-    if agent.stt_model:
-        config = frappe._dict(
-            enabled=config.enabled, enable_dictation=config.enable_dictation,
-            dictation_agent=agent.name, agent=agent.name,
-        )
-    return dictation._agent(config)
+    return dictation._agent(config, addressed=frappe.get_doc("Agent", event.agent))
 
 
 def transcribe_event(event, source_file=None):

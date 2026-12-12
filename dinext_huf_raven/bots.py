@@ -84,19 +84,53 @@ def _is_requester(user):
                 and frappe.db.exists("Raven User", {"name": user, "user": user, "enabled": 1, "type": "User"}))
 
 
+def _active_pair(mapping):
+    if not mapping:
+        return None
+    agent = _document("Agent", mapping.agent)
+    if not _configured_for_chat(agent) or not _tools_allow_raven(agent):
+        return None
+    bot, profile = _native_pair(mapping.raven_bot, mapping.raven_user)
+    if profile and profile.enabled:
+        return agent, bot
+    return None
+
+
+def active_pair(filters):
+    return _active_pair(_lookup(filters))
+
+
+def active_bot_names():
+    if not frappe.db.table_exists(MAPPING):
+        return []
+    return sorted(row.raven_bot for row in frappe.get_all(MAPPING, fields=_FIELDS) if _active_pair(row))
+
+
+def _can_run(agent, user):
+    identity = resolve_run_identity_and_authorize(agent, TRIGGER_DIRECT_API, {"user": user})
+    return identity.authorized and identity.run_as_user == user
+
+
 def _authorized_pair(mapping, user, *, enabled, requester_checked=False):
     if not mapping or not enabled or (not requester_checked and not _is_requester(user)):
         return None
-    agent = _document("Agent", mapping.agent)
-    if not _configured_for_chat(agent):
+    pair = _active_pair(mapping)
+    if pair and _can_run(pair[0], user):
+        return pair
+    return None
+
+
+def transcription_bot(config, speech_agent):
+    user = frappe.session.user
+    if not config.enabled or not _is_requester(user):
         return None
-    identity = resolve_run_identity_and_authorize(agent, TRIGGER_DIRECT_API, {"user": user})
-    if not identity.authorized or identity.run_as_user != user or not _tools_allow_raven(agent):
-        return None
-    bot, profile = _native_pair(mapping.raven_bot, mapping.raven_user)
-    if not profile or not profile.enabled:
-        return None
-    return agent, bot
+    pair = active_pair({"agent": speech_agent})
+    author = config.get("transcription_author")
+    if not pair and author:
+        pair = active_pair({"raven_bot": author})
+    if pair and _can_run(pair[0], user):
+        return pair[1]
+    return None
 
 
 def _enabled():
@@ -158,43 +192,13 @@ def is_legacy_bot(bot_name):
     return bool(mapping and mapping.legacy)
 
 
-def _register(agent_name, bot, *, legacy=False):
+def _register(agent_name, bot):
     return frappe.get_doc({
         "doctype": MAPPING,
         "agent": agent_name,
         "raven_bot": bot.name,
         "raven_user": bot.raven_user,
-        "legacy": int(legacy),
     }).insert(ignore_permissions=True)
-
-
-def adopt_legacy_pair(agent_name, bot_name):
-    """Bind only the exact Raven pair selected before upgrading this site."""
-    agent = _document("Agent", agent_name, for_update=True)
-    if not agent:
-        return
-    if _lookup({"agent": agent.name}, for_update=True):
-        return
-    bot, profile = _native_pair(bot_name)
-    if not profile or _lookup({"raven_bot": bot.name}, for_update=True) or _lookup(
-        {"raven_user": profile.name}, for_update=True,
-    ):
-        return
-    mapping = _register(agent.name, bot, legacy=True)
-    _sync_profile(mapping, agent, _enabled() and _configured_for_chat(agent))
-
-
-
-def _prior_legacy_adoption():
-    return (
-        frappe.db.exists(MAPPING, {"legacy": 1})
-        or frappe.db.exists("Patch Log", {"patch": "dinext_huf_raven.patches.adopt_legacy_bot"})
-    )
-
-
-def _adopt_configured_pair(settings):
-    if settings.agent and settings.raven_bot and not _prior_legacy_adoption():
-        adopt_legacy_pair(settings.agent, settings.raven_bot)
 
 
 def _insert_native_bot(name, description):
@@ -255,9 +259,7 @@ def reconcile(agent_name=None):
     """Update Raven after ordinary saves, archive and direct database updates."""
     if not frappe.db.table_exists(MAPPING):
         return
-    settings = frappe.get_single("Dinext AI Settings")
-    enabled = bool(settings.enabled)
-    _adopt_configured_pair(settings)
+    enabled = _enabled()
     if agent_name:
         names = {agent_name}
     else:
@@ -275,13 +277,7 @@ def reconcile(agent_name=None):
 def on_agent_update(doc, method=None):
     if (not (frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch)
             and frappe.db.table_exists(MAPPING)):
-        settings = frappe.get_single("Dinext AI Settings")
-        if doc.name == settings.agent:
-            _adopt_configured_pair(settings)
-        elif settings.agent and settings.raven_bot and not _prior_legacy_adoption():
-            # The scheduler can lock the legacy Agent first. This save already holds a different row.
-            return
-        _sync_agent(doc, bool(settings.enabled), refresh_catalog=True)
+        _sync_agent(doc, _enabled(), refresh_catalog=True)
 
 
 def _retire(agent_name):

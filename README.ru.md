@@ -79,18 +79,18 @@ bench --site localhost migrate
 bench --site localhost clear-cache
 ```
 
-После установки Python-пакетов в работающий bench перезапустите веб-процесс, воркеры и планировщик. Оставьте запущенными очереди long и default и планировщик. Администратор создаёт бота Raven, назначает ему выделенного агента Huf, выбирает AI Model и включает обработку в **Dinext AI Settings**. Сотрудникам требуется разрешение Huf `agent.use`. Аргумент `users` ограничивает доступ к новому агенту указанными учётными записями. Если его опустить, агент будет доступен роли `Huf User`. После установки обработка сообщений выключена.
+После установки Python-пакетов в работающий bench перезапустите веб-процесс, воркеры и планировщик. Оставьте запущенными очереди long и default и планировщик. Администратор настраивает агента с разрешённым чатом и моделью в Huf, затем включает **Enabled** в **Dinext AI Settings**. Адаптер создаёт бота Raven для каждого подходящего агента. Сотрудникам требуется разрешение Huf `agent.use`. Аргумент `users` ограничивает доступ к новому агенту указанными учётными записями. Если его опустить, агент будет доступен роли `Huf User`. После установки обработка сообщений выключена.
 
 ```sh
 bench --site localhost execute dinext_huf_raven.setup.provision \
-  --kwargs '{"raven_bot":"Dinext Assistant","agent":"Dinext-Raven","model":"MODEL_ID","users":["employee@example.invalid"]}'
-bench --site localhost execute dinext_huf_raven.setup.activate \
-  --kwargs '{"raven_bot":"Dinext Assistant","agent":"Dinext-Raven"}'
+  --kwargs '{"agent":"Dinext-Raven","model":"MODEL_ID","users":["employee@example.invalid"]}'
 ```
 
 Для Яндекс AI Studio запустите `scripts/configure_yandex.py` через Python из bench и передайте `--cloud-id`, `--folder-id` и `--site localhost`. У настроенного профиля YC должны быть права управления сервисными аккаунтами, ролями и ключами API в выбранном каталоге. Скрипт выдаст сервисному аккаунту роль `ai.languageModels.user` в каталоге, создаст ключ для языковых моделей и сохранит его в защищённом поле Huf. Модель для API с интерфейсом OpenAI регистрируется как `openai/gpt://<folder>/<model>`. По умолчанию используется путь `yandexgpt/latest`. [Настройка модели в Yandex Cloud](https://yandex.cloud/ru/docs/tutorials/serverless/create-ai-agent-function)
 
 Для Яндекс SpeechKit создайте в Huf отдельного AI Provider с базовым URL `https://stt.api.cloud.yandex.net` и ключом с областью `yc.ai.speechkitStt.execute`. Сервисному аккаунту нужна роль `ai.speechkit-stt.user` в выбранном каталоге. Задайте параметр сайта `yandex_speechkit_folder_id`, зарегистрируйте у провайдера AI Model `yandex-speechkit/general` и выберите её в поле STT Model агента. Клиент может выбрать в том же поле модель другого провайдера.
+
+В **Dinext AI Settings** выберите **Dictation Agent**. Для голосового вопроса бот сначала использует модель речи адресата. Если у агента диктовки нет действующего бота, выберите **Автор расшифровки**. Ограничения поиска настройте в **Document Management Settings**. Для одного агента можно добавить несколько строк. Документ должен соответствовать всем заполненным полям хотя бы одной строки.
 
 ## Возможности FAC
 
@@ -106,7 +106,7 @@ bench --site localhost execute dinext_huf_raven.setup.activate \
 
 ## Проверка на localhost
 
-Запускайте команды на основном сайте WSL с установленными форками Raven и Huf. Обычный прогон Cypress использует тестовый провайдер Huf. Корпоративный прогон использует YandexGPT, SpeechKit и штатные воркеры в канале проекта `QA-AI-FA85F4EA`. Тест проверяет и восстанавливает `TASK-2026-00453`. Запускайте прогоны последовательно, поскольку тестовый провайдер использует отдельного бота и агента в настройках сайта.
+Запускайте команды на основном сайте WSL с установленными форками Raven и Huf. Обычный прогон Cypress использует тестовый провайдер Huf. Корпоративный прогон использует YandexGPT, SpeechKit и штатные воркеры в канале проекта `QA-AI-FA85F4EA`. Тест проверяет и восстанавливает `TASK-2026-00453`. Запускайте прогоны последовательно. Тестовый провайдер использует синтетического агента и его бота.
 
 ```sh
 bench --site localhost run-tests --app dinext_huf_raven --skip-test-records --skip-before-tests

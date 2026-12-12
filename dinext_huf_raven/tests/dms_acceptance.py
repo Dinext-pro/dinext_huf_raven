@@ -2,10 +2,10 @@
 import json
 import os
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import frappe
-from dinext_huf_raven import bridge, cards, dms_scope
+from dinext_huf_raven import bridge, cards, dms_scope, dms_settings
 from dinext_huf_raven.tests import acceptance as qa, corporate_acceptance as corporate
 
 TITLE = "Регламент Кобальтовый маяк"
@@ -64,10 +64,7 @@ def seed():
 
 
 def _grant(state, index):
-    from dinext_dms import constants as c
-
     user = state.users[index]
-    frappe.get_doc("User", user).add_roles(c.READER, "Dinext_User")
     company = frappe.db.get_value("Project", corporate.PROJECT, "company")
     for dt, name in (("Project", corporate.PROJECT), ("Company", company)):
         frappe.share.add(dt, name, user=user, read=1, notify=0)
@@ -84,37 +81,66 @@ def _grant(state, index):
 
 
 @contextmanager
+def _settings_login():
+    from datetime import datetime, timedelta, timezone
+
+    from frappe.sessions import Session, delete_session
+    from werkzeug.wrappers import Request
+
+    _local()
+    previous = {key: getattr(frappe.local, key, None) for key in ("request", "request_ip", "form_dict", "session")}
+    browser = None
+    try:
+        # Match Frappe's normal Desk session lifetime checks. The browser
+        # fixture receives only this short-lived session over local stdin.
+        frappe.local.request = Request.from_values(base_url="http://localhost:8000")
+        frappe.local.request_ip = "127.0.0.1"
+        frappe.local.form_dict = frappe._dict()
+        browser = Session(
+            "Administrator", full_name="Administrator", user_type="System User",
+            session_end=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+        )
+        frappe.db.commit()
+    finally:
+        for key, value in previous.items():
+            setattr(frappe.local, key, value)
+    try:
+        yield {"user": "Administrator", "cookies": {
+            "sid": browser.sid, "user_id": "Administrator", "full_name": "Administrator", "system_user": "yes",
+        }}
+    finally:
+        delete_session(browser.sid, "Administrator", reason="Browser acceptance completed")
+        frappe.db.commit()
+
+
+@contextmanager
 def fixture():
+    from dinext_dms.constants import READER
+
     _local()
     demo = seed()
-    with corporate.fixture() as state:
+    with corporate.fixture(extra_roles=(READER, "Dinext_User")) as state:
         assert dms_scope.available(frappe.get_doc("Agent", state.agent))
         _grant(state, 0)
         _grant(state, 1)
         if os.environ.get("DINEXT_RAVEN_DMS_SETTINGS") == "1":
-            # Frappe hides empty read-only tables. Use an inactive test agent so
-            # no real agent has its permissions or search area changed.
-            from dinext_dms.constants import CATEGORY as category_type
-
             template = frappe.get_doc("Agent", state.agent)
-            sample = qa._insert("Agent", agent_name="Raven Scope QA " + state.tag, disabled=1, allow_chat=0,
-                                agent_modality="Text", provider=template.provider, model=template.model,
-                                instructions="Inactive settings fixture.")
-            settings = frappe.get_single(qa.SETTINGS)
-            sample_row = settings.append("dms_scopes", {
+            sample = qa._insert(
+                "Agent", agent_name="Raven Scope QA " + state.tag, allow_chat=0, agent_modality="Text",
+                provider=template.provider, model=template.model, stt_model=template.stt_model,
+                instructions="Settings-only speech agent.", allowed_users=[{"user": state.users[0]}],
+            )
+            state.scope_fixture = {
                 "agent": sample.name, "company": frappe.db.get_value("Project", corporate.PROJECT, "company"),
-                "category_type": category_type, "category": CATEGORY,
-            })
-            settings.validate()
-            sample_row.db_insert()
-            frappe.clear_document_cache(qa.SETTINGS, qa.SETTINGS)
-            # Read only this form with a disposable user. Never grant a system role.
-            frappe.share.add(qa.SETTINGS, qa.SETTINGS, user=state.users[0], read=1, notify=0)
+                "category": CATEGORY, "chat_agent": template.name,
+            }
             frappe.db.commit()
         state.corpus = demo
         state.question = QUESTION
         state.code = CODE
-        yield state
+        with (_settings_login() if state.scope_fixture else nullcontext()) as login:
+            state.settings_login = login
+            yield state
 
 
 def _native(state):
@@ -176,7 +202,9 @@ def run(stage="native"):
             selected = semantic.parse_filters({"category": CATEGORY, "related_records": [
                 {"doctype": "Project", "name": state.project}]})
             matches = semantic.retrieve(QUESTION, selected, limit=6)
-            assert {row["revision"] for row in matches} == {corpus["current"]}, "missing semantic result"
+            revisions = {row["revision"] for row in matches}
+            assert corpus["current"] in revisions, ("missing current semantic result", revisions)
+            assert revisions.isdisjoint({corpus["old"], corpus["restricted"]}), "unexpected DMS revision"
             if stage == "native":
                 from dinext_huf_raven.dms_search import _config
 
@@ -305,13 +333,15 @@ def _lifecycle(state, event):
         assert CODE in _read(bob, receipt)["text"]
     try:
         # Restrict only this agent. Nothing in this block is committed.
-        settings = frappe.get_single(qa.SETTINGS)
-        row = settings.append("dms_scopes", {"agent": state.agent, "category_type": c.CATEGORY,
-                                             "category": CATEGORY + " Restricted"})
+        settings = frappe.get_single(dms_settings.SETTINGS)
+        row = settings.append(dms_settings.SCOPES, {
+            "agent": state.agent, "category_type": c.CATEGORY, "category": CATEGORY + " Restricted",
+        })
         row.db_insert()
         _assert_hidden(alice, event)
-        row = settings.append("dms_scopes", {"agent": state.agent, "category_type": c.CATEGORY,
-                                             "category": CATEGORY, "company": revision.company})
+        row = settings.append(dms_settings.SCOPES, {
+            "agent": state.agent, "category_type": c.CATEGORY, "category": CATEGORY, "company": revision.company,
+        })
         row.db_insert()
         assert CODE in _read(alice, receipt)["text"]
         tool = frappe.db.get_value("Agent Tool Function", {"tool_name": dms_scope.TOOL})

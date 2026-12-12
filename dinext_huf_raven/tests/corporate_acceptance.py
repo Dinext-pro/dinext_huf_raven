@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 import frappe
 
-from dinext_huf_raven import bridge
+from dinext_huf_raven import bridge, dms_settings
 from dinext_huf_raven.tests import acceptance
 
 
@@ -21,15 +21,22 @@ CHANNEL = "dinext-ai-qa-fa85f4ea-assistant-check"
 
 
 @contextmanager
-def fixture(model=None):
+def fixture(model=None, *, extra_roles=()):
     with acceptance._fixture_lock() as path:
         acceptance._restore_snapshot(path)
         snapshot = path.with_name("dinext-raven-corporate-acceptance.json")
         if snapshot.exists():
             _recover(snapshot)
         settings = frappe.get_single(acceptance.SETTINGS)
-        agent = frappe.get_doc("Agent", settings.agent)
-        bot = frappe.get_doc("Raven Bot", settings.raven_bot)
+        members = frappe.get_all("Raven Channel Member", filters={"channel_id": CHANNEL}, pluck="user_id")
+        mapping = frappe.db.get_value(
+            "Dinext AI Bot", {"raven_user": ["in", members], "agent": ["is", "set"]},
+            ["agent", "raven_bot"], as_dict=True, order_by="legacy desc, creation asc",
+        )
+        if not mapping:
+            raise RuntimeError("The localhost QA channel needs a mapped Huf bot.")
+        agent = frappe.get_doc("Agent", mapping.agent)
+        bot = frappe.get_doc("Raven Bot", mapping.raven_bot)
         task = frappe.get_doc("Task", TASK)
         if (
             not settings.enabled or agent.provider.lower() == acceptance.PROVIDER
@@ -48,7 +55,8 @@ def fixture(model=None):
         )
         _snapshot(snapshot, state)
         try:
-            acceptance._create_users(state)
+            # Set every user's roles before the first commit can queue Contact creation.
+            acceptance._create_users(state, {0: ("Dinext_User", *extra_roles), 1: extra_roles})
             for user in state.users:
                 acceptance._insert("Raven Workspace Member", workspace=WORKSPACE, user=user)
                 acceptance._member(CHANNEL, user)
@@ -56,7 +64,6 @@ def fixture(model=None):
             frappe.share.add("Task", TASK, user=state.users[0], read=1, write=1, notify=0)
             alice = state.users[0]
             acceptance._insert("User Permission", user=alice, allow="Project", for_value=PROJECT)
-            frappe.get_doc("User", alice).add_roles("Dinext_User")
             frappe.clear_cache(user=alice)
             project = frappe.get_doc("Project", PROJECT)
             member = project.append("custom_ts_details", {
@@ -168,12 +175,12 @@ def _cleanup(state):
     shares = [name for name in (state.task, state.get("delete_task")) if name]
     grant = frappe.get_meta("Agent").get_field("allowed_users").options
     sample = "Raven Scope QA " + state.tag
-    if frappe.db.exists("Agent", {"name": sample, "disabled": 1, "allow_chat": 0}):
-        frappe.db.delete("Dinext AI Document Scope", {
-            "parent": acceptance.SETTINGS, "parenttype": acceptance.SETTINGS,
-            "parentfield": "dms_scopes", "agent": sample,
+    if frappe.db.exists("Agent", {"name": sample, "allow_chat": 0}):
+        frappe.db.delete(dms_settings.ROW, {
+            "parent": dms_settings.SETTINGS, "parenttype": dms_settings.SETTINGS,
+            "parentfield": dms_settings.SCOPES, "agent": sample,
         })
-        frappe.clear_document_cache(acceptance.SETTINGS, acceptance.SETTINGS)
+        frappe.clear_document_cache(dms_settings.SETTINGS, dms_settings.SETTINGS)
         acceptance._delete("Agent", sample)
     for user in state.users:
         acceptance._delete_where("User Permission", user=user, allow="Project", for_value=PROJECT)

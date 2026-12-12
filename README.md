@@ -77,18 +77,18 @@ bench --site localhost migrate
 bench --site localhost clear-cache
 ```
 
-Restart the bench web, queue and scheduler processes after adding the Python packages to an already running bench. Keep the long and default queues and the scheduler running. An administrator provisions a Raven bot and a dedicated Huf agent, selects an AI Model and enables routing in **Dinext AI Settings**. Grant Huf's `agent.use` capability to the employees who will use the bot. The `users` argument limits a new agent to the given accounts. When omitted, the agent uses the `Huf User` role. The app starts with routing disabled.
+Restart the bench web, queue and scheduler processes after adding the Python packages to an already running bench. Keep the long and default queues and the scheduler running. An administrator configures a chat-enabled agent and AI Model in Huf and selects **Enabled** in **Dinext AI Settings**. The adapter creates a Raven bot for each eligible agent. Grant Huf's `agent.use` capability to the employees who will use the bot. The `users` argument limits a new agent to the given accounts. When omitted, the agent uses the `Huf User` role. The app starts with routing disabled.
 
 ```sh
 bench --site localhost execute dinext_huf_raven.setup.provision \
-  --kwargs '{"raven_bot":"Dinext Assistant","agent":"Dinext-Raven","model":"MODEL_ID","users":["employee@example.invalid"]}'
-bench --site localhost execute dinext_huf_raven.setup.activate \
-  --kwargs '{"raven_bot":"Dinext Assistant","agent":"Dinext-Raven"}'
+  --kwargs '{"agent":"Dinext-Raven","model":"MODEL_ID","users":["employee@example.invalid"]}'
 ```
 
 For Yandex AI Studio, run `scripts/configure_yandex.py` with the bench Python, the selected `--cloud-id`, `--folder-id` and `--site localhost`. The configured YC profile needs permission to manage the folder's service accounts, role bindings and API keys. The script scopes the account to `ai.languageModels.user` in the folder, creates a language-model API key and stores it in the Huf password field. It registers the model as `openai/gpt://<folder>/<model>` for the OpenAI-compatible API. The default model path is `yandexgpt/latest`. [Yandex Cloud model configuration](https://yandex.cloud/en/docs/tutorials/serverless/create-ai-agent-function)
 
 For Yandex SpeechKit, configure a separate Huf AI Provider with the base URL `https://stt.api.cloud.yandex.net` and a key scoped to `yc.ai.speechkitStt.execute`. The service account needs the folder role `ai.speechkit-stt.user`. Set the site option `yandex_speechkit_folder_id`, register AI Model `yandex-speechkit/general` under this provider and select it in the agent STT Model field. Clients using another supported provider can select their model there.
+
+Select **Dictation Agent** in **Dinext AI Settings**. An addressed voice question uses the recipient's speech model when configured. If the dictation agent has no active bot, select a **Transcript Author**. Set DMS search restrictions in **Document Management Settings**. You can add multiple rows for one agent. A document must match all specified fields in at least one row.
 
 ## FAC capabilities
 

@@ -48,3 +48,8 @@ Superseded,Заменена
 The available documents contain no evidence for this question.,В доступных документах нет сведений для ответа на этот вопрос.
 Please specify one document or folder using its exact link or ID.,Уточните документ или папку с помощью точной ссылки или идентификатора.
 Document search is temporarily unavailable. Please try again later.,Поиск по документам временно недоступен. Повторите попытку позже.
+Transcript Author,Автор расшифровки
+Select the agent with the speech model for dictation and transcription.,Выберите агента с речевой моделью для диктовки и расшифровки.
+Choose a Raven bot to publish transcripts when the Dictation Agent has no active bot.,"Выберите бота Raven для публикации расшифровок, если у агента для диктовки нет действующего бота."
+Select an active Raven bot linked to a Huf agent.,"Выберите действующего бота Raven, связанного с агентом Huf."
+The selected document category is unavailable.,Выбранная категория документов недоступна.

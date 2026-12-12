@@ -1,2 +1,1 @@
 [post_model_sync]
-dinext_huf_raven.patches.adopt_legacy_bot

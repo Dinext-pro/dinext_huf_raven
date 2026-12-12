@@ -96,7 +96,7 @@ def _exercise(tag):
                            roles=[{"role": "Raven User"}, {"role": "Huf User"}])
     frappe.get_doc("User", alice).add_roles("Dinext_Project_Manager")
     frappe.get_doc("User", partial).add_roles("Projects Manager")
-    template = frappe.get_doc("Agent", frappe.get_single(acceptance.SETTINGS).agent)
+    template = frappe.get_doc("Agent", frappe.get_single(acceptance.SETTINGS).dictation_agent)
     agent = acceptance._insert("Agent", agent_name="Card QA " + tag, agent_modality="Text",
                                provider=template.provider, model=template.model, instructions="Synthetic card fixture.",
                                allowed_users=[{"user": alice}])
@@ -109,10 +109,12 @@ def _exercise(tag):
     # Test the actual read path without starting the installation-specific Project approval workflow.
     project.name = "CARD-QA-" + tag
     project.db_insert()
-    config = frappe._dict(enabled=1, agent=agent.name, raven_bot=bot.name)
+    config = frappe._dict(enabled=1)
     marker = "private-erp-" + tag
     with _local_settings(config):
-        bots.adopt_legacy_pair(agent.name, bot.name)
+        acceptance._insert(
+            bots.MAPPING, agent=agent.name, raven_bot=bot.name, raven_user=bot.raven_user, legacy=1,
+        )
         agent.allow_chat = 1
         agent.persist_conversation = 1
         agent.save()

@@ -12,7 +12,7 @@ class TestDictation(unittest.TestCase):
 
     def test_raven_members_dictate_using_site_agent(self):
         from dinext_huf_raven import dictation
-        config = frappe._dict(enabled=1, enable_dictation=1, agent="chat", dictation_agent="speech")
+        config = frappe._dict(enabled=1, enable_dictation=1, dictation_agent="speech")
         with patch.object(frappe, "get_single", return_value=config), \
              patch.object(dictation, "_employee", return_value="member"), \
              patch.object(dictation, "_check_channel"), \
@@ -29,7 +29,7 @@ class TestDictation(unittest.TestCase):
 
     def test_access_is_checked_again_after_provider_returns(self):
         from dinext_huf_raven import dictation
-        config = frappe._dict(enabled=1, enable_dictation=1, agent="chat")
+        config = frappe._dict(enabled=1, enable_dictation=1, dictation_agent="speech")
         with patch.object(frappe, "get_single", return_value=config), \
              patch.object(dictation, "_employee", return_value="member"), \
              patch.object(dictation, "_check_channel", side_effect=[None, frappe.PermissionError]), \

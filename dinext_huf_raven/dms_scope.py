@@ -6,6 +6,8 @@ import frappe
 from bs4 import BeautifulSoup
 from frappe.utils import get_url
 
+from dinext_huf_raven.dms_settings import rows_for
+
 TOOL = "dinext_search_dms"
 REVISION_PATH = "/app/dinext-document-revision/"
 
@@ -28,7 +30,7 @@ def available(agent):
 
 def rules(agent, rows=None):
     if rows is None:
-        rows = frappe.get_single("Dinext AI Settings").get("dms_scopes") or []
+        rows = rows_for(agent)
     result = []
     for row in rows:
         if row.agent != agent:

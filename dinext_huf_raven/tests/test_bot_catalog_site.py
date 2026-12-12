@@ -53,20 +53,10 @@ def _exercise(check):
 
     legacy_bot = _insert("Raven Bot", bot_name=f"Legacy Raven {tag}", is_ai_bot=0)
     legacy = agent(f"Legacy Huf {tag}", (user_a, user_b))
-    get_single = frappe.get_single
-
-    def settings(doctype, *args, **kwargs):
-        if doctype == "Dinext AI Settings":
-            return frappe._dict(enabled=1, agent=legacy.name, raven_bot=legacy_bot.name)
-        return get_single(doctype, *args, **kwargs)
-
-    # Reproduce a main-site Agent save after loading the DocType, before running the versioned patch.
-    with patch.object(frappe, "get_single", side_effect=settings), \
-         patch.object(bots, "_prior_legacy_adoption", return_value=False, create=True):
-        legacy.allow_chat = 1
-        legacy.save()
+    _insert(bots.MAPPING, agent=legacy.name, raven_bot=legacy_bot.name, raven_user=legacy_bot.raven_user, legacy=1)
+    legacy.allow_chat = 1
+    legacy.save()
     check.assertEqual(bot_for(legacy.name).name, legacy_bot.name)
-    bots.adopt_legacy_pair(legacy.name, legacy_bot.name)
     legacy.allow_chat = 0
     legacy.save()
     check.assertIsNone(bot_for(legacy.name))
@@ -156,14 +146,16 @@ def _exercise(check):
     replacement.allow_chat = 1
     replacement.save()
     check.assertNotEqual(bot_for(renamed, user_b).raven_user, second_bot.raven_user)
-    return {"legacy_adopted": True, "two_bots_two_threads": True, "rename_preserved": True,
+    return {"existing_mapping_preserved": True, "two_bots_two_threads": True, "rename_preserved": True,
             "permission_revoked": True, "archive_and_restore": True, "deleted_identity_retained": True}
 
 
 def run():
     """Run against the primary localhost site and roll back synthetic records."""
+    from dinext_huf_raven import bots
+
     try:
-        with patch.object(bridge, "_queue"):
+        with patch.object(bridge, "_queue"), patch.object(bots, "_enabled", return_value=True):
             return _exercise(TestCase())
     finally:
         from raven.api.raven_users import get_users

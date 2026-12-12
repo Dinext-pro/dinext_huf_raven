@@ -1,19 +1,15 @@
 {
  "actions": [],
  "creation": "2026-11-19 01:33:54.465718",
- "description": "Local bot routing and the cloud credential references for the Raven assistant.",
+ "description": "Raven assistant and speech settings.",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
   "enabled",
-  "raven_bot",
-  "agent",
   "enable_dictation",
   "dictation_agent",
-  "dms_section",
-  "dms_scopes",
-  "provider_details",
+  "transcription_author",
   "yandex_folder_id",
   "yandex_account_id",
   "yandex_key_id"
@@ -24,18 +20,6 @@
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled"
-  },
-  {
-   "fieldname": "raven_bot",
-   "fieldtype": "Link",
-   "label": "Raven Bot",
-   "options": "Raven Bot"
-  },
-  {
-   "fieldname": "agent",
-   "fieldtype": "Link",
-   "label": "Agent",
-   "options": "Agent"
   },
   {
    "default": "0",
@@ -49,50 +33,43 @@
    "label": "Dictation Agent",
    "options": "Agent",
    "depends_on": "enable_dictation",
-   "description": "Defaults to the Raven agent. Select its speech model in Huf."
+   "description": "Select the agent with the speech model for dictation and transcription."
   },
   {
-   "fieldname": "dms_section",
-   "fieldtype": "Section Break",
-   "label": "DMS Document Search",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "dms_scopes",
-   "fieldtype": "Table",
-   "options": "Dinext AI Document Scope",
-   "label": "Document Search Restrictions",
-   "description": "Assign dinext_search_dms in Huf. Without rows the agent can search all documents the employee can read. A document must match all fields in at least one row for that agent."
-  },
-  {
-   "fieldname": "provider_details",
-   "fieldtype": "Section Break",
-   "label": "Provider Details"
+   "fieldname": "transcription_author",
+   "fieldtype": "Link",
+   "label": "Transcript Author",
+   "options": "Raven Bot",
+   "description": "Choose a Raven bot to publish transcripts when the Dictation Agent has no active bot.",
+   "hidden": 1
   },
   {
    "fieldname": "yandex_folder_id",
    "fieldtype": "Data",
    "label": "Yandex Folder Id",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "yandex_account_id",
    "fieldtype": "Data",
    "label": "Yandex Account Id",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "yandex_key_id",
    "fieldtype": "Data",
    "label": "Yandex Key Id",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-12 01:10:00.000000",
+ "modified": "2026-12-12 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Dinext Huf Raven",
  "name": "Dinext AI Settings",

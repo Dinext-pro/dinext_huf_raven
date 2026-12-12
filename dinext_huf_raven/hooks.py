@@ -14,6 +14,10 @@ doc_events = {
         "after_rename": "dinext_huf_raven.bots.after_agent_rename",
     },
     "Dinext AI Settings": {"on_update": "dinext_huf_raven.bots.on_settings_update"},
+    "Document Management Settings": {
+        "onload": "dinext_huf_raven.dms_settings.onload",
+        "validate": "dinext_huf_raven.dms_settings.validate",
+    },
 }
 scheduler_events = {
     "cron": {
@@ -35,8 +39,12 @@ raven_transcribe_draft = "dinext_huf_raven.dictation.transcribe"
 final_has_permission = {"File": ["dinext_huf_raven.cards.file_permission"]}
 after_request = ["dinext_huf_raven.cards.private_headers"]
 
-after_migrate = ["dinext_huf_raven.setup.migrate_delivery_instructions", "dinext_huf_raven.bots.reconcile"]
+doctype_js = {"Document Management Settings": "public/js/document_management_settings.js"}
+
+after_migrate = ["dinext_huf_raven.dms_settings.configure", "dinext_huf_raven.bots.reconcile"]
 after_install = ["dinext_huf_raven.bots.reconcile"]
+after_app_install = ["dinext_huf_raven.dms_settings.on_app_install"]
+after_app_uninstall = ["dinext_huf_raven.dms_settings.on_app_uninstall"]
 
 
 raven_start_voice_transcription = "dinext_huf_raven.voice.start"

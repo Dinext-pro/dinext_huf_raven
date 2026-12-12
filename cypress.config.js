@@ -117,7 +117,7 @@ module.exports = {
             const expectedTests = new Map([
                 ["raven_assistant.js", 5],
                 ["raven_dms.js", config.env.dms ? 1 : 0],
-                ["dms_settings.js", config.env.dmsSettings ? 1 : 0],
+                ["dms_settings.js", config.env.dmsSettings ? 2 : 0],
                 ["raven_corporate.js", corporate ? (config.env.ravenErpCase ? 1 : 5) : 0],
                 ["raven_dictation.js", corporate && !config.env.corporateChatOnly ? 2 : 0],
             ]);

@@ -1,8 +1,16 @@
 const run = Cypress.env("dmsSettings") ? describe : describe.skip;
-run("DMS integration in Desk", () => {
-    before(() => cy.task("assistantFixture", { language: "ru" }, { log: false }));
-    it("loads Desk with all styles and renders the translated Frappe scope grid", () => {
-        cy.login(0);
+const scopes = "custom_dinext_raven_dms_scopes";
+
+run("Assistant settings in Desk", () => {
+    let fixture;
+    before(() => {
+        cy.task("assistantFixture", {language: "ru"}, {log: false}).then((data) => {
+            fixture = data;
+        });
+    });
+
+    it("loads Desk styles and shows the transcript author only for a speech-only agent", () => {
+        cy.login("settings");
         cy.visit("/app/dinext");
         cy.get(".navbar", {timeout: 180000}).filter(":visible").should("have.css", "display", "flex");
         cy.get("#editorjs .codex-editor, #editorjs .ce-block", {timeout: 180000}).should("exist");
@@ -19,24 +27,58 @@ run("DMS integration in Desk", () => {
             }
             return "CSS checked " + loaded.size + ", active links " + css.length;
         }).then((report) => cy.task("assistantProgress", report));
-        cy.visit("/app/dinext-ai-settings", {timeout: 180000});
-        cy.window({log:false}).its("cur_frm.doc.doctype", {timeout: 160000, log: false}).should("equal", "Dinext AI Settings");
-        cy.window({log:false}).then((win) => {
-            expect(win.cur_frm.doc.__onload?.dms_category).to.equal("Document Category");
-            expect(win.cur_frm.doc.dms_scopes.some((r) => r.agent.startsWith("Raven Scope QA "))).to.eq(true);
-        });
-        cy.get('[data-fieldname="dms_section"]').filter(":visible").as("section");
-        cy.get("@section").contains("Поиск по документам DMS").click();
-        cy.get('[data-fieldname="dms_scopes"]').filter(":visible").should("contain.text", "Ограничения поиска документов");
-        cy.window().then((win) => {
-            const grid = win.cur_frm.fields_dict.dms_scopes.grid;
-            expect(grid.docfields.filter((f) => f.in_list_view).map((f) => f.fieldname))
-                .to.deep.equal(["agent", "company", "category", "folder"]);
 
+        cy.visit("/app/dinext-ai-settings");
+        cy.window({log:false}).its("cur_frm.doc.doctype", {timeout: 160000, log: false}).should("eq", "Dinext AI Settings");
+        cy.window({log:false}).then(({cur_frm: frm}) => {
+            expect(frm.doc.dictation_agent).to.eq(fixture.scopeFixture.chat_agent);
+            for (const field of ["agent", "raven_bot", "provider_details", "dms_scopes"]) {
+                expect(frm.fields_dict[field]).to.be.undefined;
+            }
+            for (const field of ["yandex_folder_id", "yandex_account_id", "yandex_key_id"]) {
+                expect(frm.fields_dict[field].df.hidden).to.eq(1);
+            }
         });
+        cy.get('[data-fieldname="transcription_author"]:visible').should("not.exist");
+        cy.window({log: false}).then(({cur_frm: frm}) => frm.set_value("dictation_agent", fixture.scopeFixture.agent));
+        cy.get('[data-fieldname="transcription_author"]').should("be.visible");
+        cy.window({log: false}).then(({cur_frm: frm}) => {
+            const authors = frm.fields_dict.transcription_author.get_query().filters.name[1];
+            expect(authors).to.include(fixture.bot);
+            expect(authors).to.not.include(fixture.scopeFixture.agent);
+        });
+    });
+
+    it("saves two standard scope rows for a single agent on the DMS form", () => {
+        const {agent, company, category} = fixture.scopeFixture;
+        cy.login("settings");
+        cy.visit("/app/document-management-settings");
+        cy.window({log: false}).its("cur_frm.doc.doctype", {timeout: 160000, log: false})
+            .should("eq", "Document Management Settings");
+        cy.get('[data-fieldname="custom_dinext_raven_dms_search"]').filter(":visible")
+            .contains(/DMS Document Search|Поиск по документам DMS/).click();
         for (const theme of ["dark", "light"]) {
             cy.document().then((doc) => doc.documentElement.setAttribute("data-theme", theme));
-            cy.get('[data-fieldname="dms_scopes"] .form-grid').filter(":visible").should("be.visible");
+            cy.get('[data-fieldname="' + scopes + '"] .form-grid').should("be.visible");
         }
+        cy.window({log:false}).then(({cur_frm: frm}) => {
+            expect(frm.doc.__onload?.dms_category).to.equal("Document Category");
+            const grid = frm.fields_dict[scopes].grid;
+            expect(grid.docfields.filter((f) => f.in_list_view).map((f) => f.fieldname))
+                .to.deep.equal(["agent", "company", "category", "folder"]);
+            frm.add_child(scopes, {agent, company});
+            frm.add_child(scopes, {agent, category, category_type: frm.doc.__onload.dms_category});
+            frm.refresh_field(scopes);
+            frm.dirty();
+            return frm.save();
+        });
+        cy.reload();
+        cy.window({log:false}).its("cur_frm.doc." + scopes, {timeout: 160000, log: false})
+            .should((rows) => {
+                const matching = rows.filter((row) => row.agent === agent);
+                expect(matching).to.have.length(2);
+                expect(matching.map((row) => row.company).filter(Boolean)).to.deep.equal([company]);
+                expect(matching.map((row) => row.category).filter(Boolean)).to.deep.equal([category]);
+            });
     });
 });

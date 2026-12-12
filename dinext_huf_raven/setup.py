@@ -34,8 +34,8 @@ def check_agent(agent_name):
     return doc
 
 
-def provision(raven_bot, agent, model, users=None):
-    """Create a dedicated bot and Huf agent. Administrator enables routing separately."""
+def provision(agent, model, users=None):
+    """Create a Huf chat agent with the Dinext tools."""
     frappe.only_for("System Manager")
     from huf.ai.tools.registry import sync_discovered_tools
     if isinstance(users, str):
@@ -47,15 +47,10 @@ def provision(raven_bot, agent, model, users=None):
     sync = sync_discovered_tools(["dinext_huf_raven"], use_cache=False)
     if sync.get("errors"):
         frappe.throw("Huf could not register the Dinext tools. Check the Huf tool sync log.")
-    if not frappe.db.exists("Raven Bot", raven_bot):
-        frappe.get_doc({"doctype": "Raven Bot", "bot_name": raven_bot, "is_ai_bot": 0}).insert()
-    bot = frappe.get_doc("Raven Bot", raven_bot)
-    if bot.is_ai_bot or not bot.raven_user:
-        frappe.throw("Select a Raven bot with its AI handler disabled.")
     if not frappe.db.exists("Agent", agent):
         doc = frappe.get_doc({"doctype": "Agent", "agent_name": agent, "agent_modality": "Text",
                               "provider": model_doc.provider, "model": model, "instructions": INSTRUCTIONS,
-                              "persist_conversation": 1, "allow_chat": 0, "context_strategy": "FIFO",
+                              "persist_conversation": 1, "allow_chat": 1, "context_strategy": "FIFO",
                               "history_limit": 12, "autonaming_of_conversation_title": 0,
                               "enable_memory_search_tool": 0, "enable_memory_write_tool": 0,
                               "inject_conversation_data": 0, "allow_ask_user": 0, "allow_rich_elements": 0,
@@ -75,18 +70,10 @@ def provision(raven_bot, agent, model, users=None):
     doc = check_agent(agent)
     if doc.model != model or doc.provider != model_doc.provider:
         frappe.throw("The existing agent uses a different model")
-    return {"raven_bot": bot.name, "agent": doc.name, "model": model}
-
-
-def activate(raven_bot, agent):
-    frappe.only_for("System Manager")
-    check_agent(agent)
-    bot = frappe.get_doc("Raven Bot", raven_bot)
-    if bot.is_ai_bot or not bot.raven_user:
-        frappe.throw("A dedicated Raven bot is required")
-    settings = frappe.get_single("Dinext AI Settings")
-    settings.update({"raven_bot": raven_bot, "agent": agent, "enabled": 1})
-    settings.save()
+    if not doc.allow_chat:
+        doc.allow_chat = 1
+        doc.save()
+    return {"agent": doc.name, "model": model}
 
 
 def configure_yandex(model_uri, api_key=None):
@@ -112,12 +99,3 @@ def configure_yandex(model_uri, api_key=None):
     if frappe.db.get_value("AI Model", model_name, "provider") != provider_name:
         frappe.throw("This model ID is already assigned to another Huf provider")
     return model_name
-
-def migrate_delivery_instructions():
-    """Update the earlier shipped text only. Sites can keep their own agent instructions."""
-    agent = frappe.db.get_single_value("Dinext AI Settings", "agent")
-    if not agent:
-        return
-    previous = INSTRUCTIONS.replace("using the buttons on your Raven message.", "in their private bot conversation.")
-    if frappe.db.get_value("Agent", agent, "instructions") == previous:
-        frappe.db.set_value("Agent", agent, "instructions", INSTRUCTIONS)

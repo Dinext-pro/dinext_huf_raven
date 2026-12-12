@@ -48,18 +48,20 @@ def _member(channel, user):
         doc.insert(ignore_permissions=True)
 
 
-def _create_users(state):
+def _create_users(state, extra_roles=None):
+    extra_roles = extra_roles or {}
     language = "ru" if os.environ.get("DINEXT_RAVEN_ACCEPTANCE_LANGUAGE") == "ru" else "en"
     for index, address in enumerate(state.users):
+        roles = dict.fromkeys(("Raven User", "Huf User", *extra_roles.get(index, ())))
         _insert("User", email=address, first_name=f"QA {index + 1} Raven{state.tag[:8]}", language=language, enabled=1,
-                send_welcome_email=0, roles=[{"role": "Raven User"}, {"role": "Huf User"}])
+                send_welcome_email=0, roles=[{"role": role} for role in roles])
         update_password(address, state.password)
         frappe.db.set_value("Raven User", address, "onboarded", 1)
 
 
 def _create(state, model):
-    from dinext_huf_raven.bots import adopt_legacy_pair
-    from dinext_huf_raven.setup import activate, provision
+    from dinext_huf_raven.bots import MAPPING, reconcile
+    from dinext_huf_raven.setup import provision
 
     _create_users(state)
     if not model:
@@ -67,13 +69,16 @@ def _create(state, model):
             _insert("AI Provider", provider_name=PROVIDER, provider_brand="other", api_key="local-test-placeholder")
         _insert("AI Model", model_name=state.test_model, provider=PROVIDER, modalities="Text")
         model = state.test_model
-    # The installation helper defines exactly the same Huf tool allow-list as the real assistant.
-    provision(raven_bot=state.bot, agent=state.agent, model=model, users=state.users)
-    activate(state.bot, state.agent)
-    adopt_legacy_pair(state.agent, state.bot)
-    agent = frappe.get_doc("Agent", state.agent)
-    agent.allow_chat = 1
-    agent.save()
+    settings = frappe.get_single(SETTINGS)
+    if not settings.enabled:
+        settings.enabled = 1
+        settings.save()
+    provision(agent=state.agent, model=model, users=state.users)
+    reconcile(state.agent)
+    if frappe.db.get_value(MAPPING, {"agent": state.agent}, "raven_bot") != state.bot:
+        raise RuntimeError("The fixture's agent did not get its own Raven bot.")
+    # Exercise the ERP tool and card path used by existing installations, too.
+    frappe.db.set_value(MAPPING, {"agent": state.agent}, "legacy", 1)
     with bridge.employee_context(state.users[0]):
         workspace = _insert("Raven Workspace", workspace_name=state.workspace, type="Private")
         for user in [state.users[1], state.bot]:
@@ -97,8 +102,9 @@ def _create_dms(state):
 def _cleanup(state):
     # Restore the singleton before deleting anything it may still reference.
     current = frappe.get_single(SETTINGS)
-    if current.raven_bot == state.bot and current.agent == state.agent:
-        frappe.db.set_single_value(SETTINGS, state.settings)
+    if current.enabled and not state.settings["enabled"]:
+        current.enabled = 0
+        current.save()
     frappe.db.commit()
     _delete_event_data(state, {"raven_bot": state.bot})
     # Raven's channel controller removes its messages. Delete threads while their
@@ -186,11 +192,11 @@ def _fixture_lock():
 
 
 def _state(tag, settings, owns_provider):
-    if not re.fullmatch(r"[0-9a-f]{20}", tag) or set(settings) != {"enabled", "raven_bot", "agent"}:
+    if not re.fullmatch(r"[0-9a-f]{20}", tag) or set(settings) != {"enabled"}:
         raise RuntimeError("Invalid local assistant fixture snapshot.")
     return frappe._dict(
         users=[f"ai-qa-{tag}-{i}@example.invalid" for i in (1, 2)],
-        tag=tag, workspace=f"AI QA {tag}", bot=f"AI QA Bot {tag}", agent=f"AI QA Agent {tag}",
+        tag=tag, workspace=f"AI QA {tag}", bot=f"AI QA Agent {tag}", agent=f"AI QA Agent {tag}",
         test_model=f"dinext-qa-{tag}", owns_provider=owns_provider, settings=settings,
     )
 
@@ -216,7 +222,7 @@ def fixture(model=None):
     with _fixture_lock() as path:
         _restore_snapshot(path)
         original = frappe.get_single(SETTINGS)
-        settings = {field: original.get(field) for field in ("enabled", "raven_bot", "agent")}
+        settings = {"enabled": original.enabled}
         state = _state(secrets.token_hex(10), settings, not model and not frappe.db.exists("AI Provider", PROVIDER))
         state.password = secrets.token_urlsafe(30)
         with _active_fixture(state, model, path):
@@ -226,11 +232,12 @@ def fixture(model=None):
 @contextmanager
 def _active_fixture(state, model, path):
     for doctype, name in [("User", user) for user in state.users] + [
-        ("Agent", state.agent), ("Raven Bot", state.bot), ("Raven Workspace", state.workspace), ("AI Model", state.test_model),
+        ("Agent", state.agent), ("Raven Bot", state.bot), ("Raven User", state.bot),
+        ("Raven Workspace", state.workspace), ("AI Model", state.test_model),
     ]:
         if frappe.db.exists(doctype, name):
             raise RuntimeError("A generated fixture identity already exists.")
-    # This contains only the previous three settings and the unique QA tag. It
+    # Record the previous enabled state and the unique QA tag. It
     # survives an abrupt browser/worker kill without retaining any credentials.
     with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as scratch:
         json.dump({key: state[key] for key in ("tag", "settings", "owns_provider")}, scratch)
@@ -489,6 +496,7 @@ def _browser_request(state, request):
                if state.get("corpus") else {}),
             "mayDeleteDisposable": state.get("may_delete_disposable"),
             "language": frappe.db.get_value("User", state.users[0], "language"),
+            **({"scopeFixture": state.scope_fixture} if state.scope_fixture else {}),
             "bot": raven_user,
             "botLabel": frappe.db.get_value("Raven User", raven_user, "full_name"),
             "peer": state.users[1],
@@ -515,6 +523,8 @@ def _browser_request(state, request):
         frappe.db.rollback()
         return bool(frappe.db.exists("Task", state.delete_task))
     if request["command"] == "login":
+        if request["index"] == "settings" and state.settings_login:
+            return state.settings_login
         import requests
         root = "http://localhost:8000"
         if request["index"] not in (0, 1):

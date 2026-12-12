@@ -15,16 +15,19 @@ def _employee():
     return user
 
 
-def _agent(config):
-    name = config.dictation_agent or config.agent
-    if not (config.enabled and config.enable_dictation and name):
+def _agent(config, *, addressed=None):
+    if not (config.enabled and config.enable_dictation):
         denied()
-    doc = frappe.get_doc("Agent", name)
+    agent = addressed if addressed and addressed.stt_model else None
+    if agent is None and config.dictation_agent:
+        agent = frappe.get_doc("Agent", config.dictation_agent)
+    if not agent or agent.disabled or not agent.stt_model:
+        denied()
     user = frappe.session.user
-    identity = resolve_run_identity_and_authorize(doc, TRIGGER_DIRECT_API, {"user": user})
-    if doc.disabled or not identity.authorized or identity.run_as_user != user:
+    identity = resolve_run_identity_and_authorize(agent, TRIGGER_DIRECT_API, {"user": user})
+    if not identity.authorized or identity.run_as_user != user:
         denied()
-    return doc
+    return agent
 
 
 def _check_channel(channel_id, user):
@@ -46,7 +49,6 @@ def _check_channel(channel_id, user):
 
 
 def settings():
-    _employee()
     config = frappe.get_single("Dinext AI Settings")
     enabled = False
     if config.enabled and config.enable_dictation:
