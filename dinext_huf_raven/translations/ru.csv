@@ -1,0 +1,63 @@
+Access to this assistant request has changed.,Доступ к этому запросу изменился.
+Attached files (use dinext_extract_file for document text),Приложенные файлы (для чтения документа используйте dinext_extract_file)
+Request completed.,Запрос выполнен.
+The assistant could not complete this request.,Ассистенту не удалось выполнить запрос.
+The request needs review before it can be repeated.,Перед повтором нужно проверить результат запроса.
+I replied in your direct chat.,Ответ отправлен вам в личный чат.
+You do not have access to this assistant operation.,У вас нет прав на эту операцию.
+"Check the requested operation, fields and values.","Проверьте операцию, поля и значения."
+Use an available workflow action for this document.,Выберите доступное действие workflow для этого документа.
+Proposed change {0},Предложение {0}
+Update named rows and append new rows,Обновить указанные строки и добавить новые
+Replace all rows,Заменить все строки
+Document version {0},Версия документа {0}
+Valid until {0},Действует до {0}
+Reply with “confirm {0}” or “reject {0}” in this bot DM.,Отправьте «подтвердить {0}» или «отклонить {0}» в этот личный чат с ботом.
+The change was applied.,Изменение вступило в силу.
+Frappe queued the approved workflow transition for {0}.,Frappe поставил подтверждённый переход workflow для {0} в очередь.
+The change was applied to {0} {1}.,Изменение применено к {0} {1}.
+You declined this proposal.,Вы отклонили это предложение.
+This proposal has expired.,Срок действия предложения истёк.
+The document has changed. Ask for a new proposal.,Документ изменился. Запросите новое предложение.
+Frappe declined this change. Ask for a new proposal after checking the document and permissions.,Frappe отклонил изменение. Проверьте документ и права и запросите новое предложение.
+The decision was recorded. Its outcome is being verified.,Решение записано. Результат проверяется.
+The outcome requires verification by an administrator.,Результат должен проверить администратор.
+This proposal is pending.,Предложение ждёт решения.
+Supply the required report filters: {0}.,Заполните обязательные фильтры отчёта {0}.
+"This file format, size or content could not be processed.","Не удалось обработать файл из-за его формата, размера или содержимого."
+Assistant response,Ответ ассистента
+Review the proposed change.,Проверьте предложенное изменение.
+Proposed change,Предложенное изменение
+Earlier Raven messages,Предыдущие сообщения Raven
+Current message,Текущее сообщение
+Enable Raven Dictation,Включить диктовку в Raven
+Dictation Agent,Агент для диктовки
+Use the buttons on this message to confirm or decline.,Подтвердите или отклоните предложение кнопкой в этом сообщении.
+DMS Document Search,Поиск по документам DMS
+Document Search Restrictions,Ограничения поиска документов
+Dinext AI Document Scope,Область поиска документов агента
+Document Category,Категория документов
+"Assign dinext_search_dms in Huf. Without rows the agent can search all documents the employee can read. A document must match all fields in at least one row for that agent.","Подключите инструмент dinext_search_dms в Huf. Если для агента нет строк, поиск охватывает все доступные сотруднику документы. Документ должен соответствовать всем условиям хотя бы одной строки агента."
+"Select a company, document category or folder.","Выберите компанию, категорию документов или папку."
+Document management is unavailable.,Модуль управления документами недоступен.
+The selected document folder is unavailable.,Выбранная папка документов недоступна.
+Revision {0},Редакция {0}
+Page {0},Стр. {0}
+Effective,Действующая
+Superseded,Заменена
+The available documents contain no evidence for this question.,В доступных документах нет сведений для ответа на этот вопрос.
+Please specify one document or folder using its exact link or ID.,Уточните документ или папку с помощью точной ссылки или идентификатора.
+Document search is temporarily unavailable. Please try again later.,Поиск по документам временно недоступен. Повторите попытку позже.
+Transcript Author,Автор расшифровки
+Select the agent with the speech model for dictation and transcription.,Выберите агента с речевой моделью для диктовки и расшифровки.
+Choose a Raven bot to publish transcripts when the Dictation Agent has no active bot.,"Выберите бота Raven для публикации расшифровок, если у агента для диктовки нет действующего бота."
+Select an active Raven bot linked to a Huf agent.,"Выберите действующего бота Raven, связанного с агентом Huf."
+The selected document category is unavailable.,Выбранная категория документов недоступна.
+Request queued…,Запрос в очереди…
+Processing the request…,Обрабатываю запрос…
+Recognizing speech…,Распознаю речь…
+Searching documents…,Ищу информацию в документах…
+Retrieving data…,Получаю данные…
+Preparing a reply…,Готовлю ответ…
+Sending the reply…,Отправляю ответ…
+Processing several requests…,Обрабатываю несколько запросов…

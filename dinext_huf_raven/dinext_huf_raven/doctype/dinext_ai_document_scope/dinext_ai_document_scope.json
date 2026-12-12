@@ -1,0 +1,68 @@
+{
+ "name": "Dinext AI Document Scope",
+ "doctype": "DocType",
+ "module": "Dinext Huf Raven",
+ "istable": 1,
+ "editable_grid": 1,
+ "creation": "2026-12-12 01:10:00.000000",
+ "modified": "2026-12-12 01:10:00.000000",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "options": "Agent",
+   "label": "Agent",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "category_type",
+   "fieldtype": "Link",
+   "options": "DocType",
+   "label": "Category Type",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Dynamic Link",
+   "options": "category_type",
+   "label": "Document Category",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "folder",
+   "fieldtype": "Link",
+   "options": "File",
+   "label": "Folder",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "folder_creation",
+   "fieldtype": "Data",
+   "label": "Folder Identity",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "agent",
+  "company",
+  "category_type",
+  "category",
+  "folder",
+  "folder_creation"
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": []
+}

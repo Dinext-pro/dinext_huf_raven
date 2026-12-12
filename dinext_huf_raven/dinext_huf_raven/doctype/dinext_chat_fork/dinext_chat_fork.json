@@ -1,0 +1,35 @@
+{
+  "doctype": "DocType",
+  "name": "Dinext Chat Fork",
+  "module": "Dinext Huf Raven",
+  "autoname": "field:conversation",
+  "naming_rule": "By fieldname",
+  "engine": "InnoDB",
+  "field_order": [
+    "conversation",
+    "parent_conversation"
+  ],
+  "fields": [
+    {
+      "fieldname": "conversation",
+      "fieldtype": "Data",
+      "label": "Huf conversation",
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "parent_conversation",
+      "fieldtype": "Data",
+      "label": "Huf source conversation",
+      "reqd": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC"
+}
