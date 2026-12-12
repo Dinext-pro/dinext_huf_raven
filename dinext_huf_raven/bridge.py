@@ -11,6 +11,7 @@ from frappe import _
 from frappe.utils import get_datetime, now_datetime
 from redis.exceptions import LockNotOwnedError, RedisError
 
+from dinext_huf_raven import progress
 from dinext_huf_raven.raven_context import (
     ATTACHMENT_TYPES, EVENT, FILE_TYPES, authorize_event, denied, is_human_message, local_file_url,
     route_message, source_digest,
@@ -97,6 +98,7 @@ def on_message(doc, method=None):
         if not duplicate:
             raise
         return duplicate
+    progress.changed(event)
     enqueue_processing(event.name)
     return event.name
 
@@ -296,6 +298,8 @@ def _prompt(route, transcript=None):
 def _update(event, **values):
     frappe.db.set_value(EVENT, event.name, values)
     event.update(values)
+    if "status" in values:
+        progress.changed(event)
 
 
 def _finish(event, response):
@@ -351,6 +355,7 @@ def _run_huf(event, route, conversation, transcript):
 
     with dms_search.prepare(event, route, params) as ready:
         if ready:
+            progress.stage(event, "answer")
             _invoke_huf(event, route, params)
 
 
@@ -402,7 +407,8 @@ def _execute(event):
     with _event_context(event):
         transcript = None
         if route.voice_file:
-            transcript = _voice_prompt(event, route.voice_file)
+            with progress.tool(event, "voice"):
+                transcript = _voice_prompt(event, route.voice_file)
             if not transcript:
                 _update(event, status="Failed", response=_("The assistant could not complete this request."))
                 enqueue_delivery(event.name)
@@ -511,6 +517,7 @@ def schedule_recovery():
 
 def recover():
     """Requeue pending runs and committed replies independently after a worker/broker restart."""
+    progress.refresh_rooms()
     if not frappe.get_single("Dinext AI Settings").enabled:
         return
     from dinext_huf_raven.actions import recover_decisions

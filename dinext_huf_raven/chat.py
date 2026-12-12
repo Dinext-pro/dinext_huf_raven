@@ -10,7 +10,7 @@ from huf.ai import artifact_api, artifact_export_api, project_api, tool_confirma
 from huf.ai.agent import chat as huf_chat
 from huf.ai.voice import api as voice_api
 
-from dinext_huf_raven import bridge, chat_stream, dms_search, provenance, reply_audio
+from dinext_huf_raven import bridge, chat_stream, dms_search, progress, provenance, reply_audio
 from dinext_huf_raven.chat_scope import (
     CONVERSATION, FORK, conversation_for, for_channel, selection, set_selection,
 )
@@ -65,6 +65,7 @@ def _active_conversation(scope, name):
 
 
 def window(channel_id, bot_user=None, conversation=None):
+    progress.restore(channel_id)
     scope = for_channel(channel_id, bot_user)
     if not scope:
         return {"enabled": False}
@@ -213,6 +214,7 @@ def _stop(scope, data):
     locked = frappe.get_doc(EVENT, event.name, for_update=True)
     if locked.status == "Pending":
         frappe.db.set_value(EVENT, locked.name, {"status": "Denied", "response": _("Run cancelled.")})
+        progress.changed(locked)
         return {"status": "cancelled"}
     run = bridge._run_record(locked)
     if run and locked.status == "Running" and locked.huf_conversation:

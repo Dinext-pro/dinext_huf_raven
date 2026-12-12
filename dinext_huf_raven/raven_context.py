@@ -114,7 +114,25 @@ def _thread_root(channel, user):
     return origin, root
 
 
+def mentioned_assistants(message):
+    if (message.is_forwarded or message.is_bot_message or message.notification or message.bot
+            or message.message_type not in {"Text", *FILE_TYPES}):
+        return set()
+    return {
+        name for name in bots.managed_users({row.user for row in message.mentions or [] if row.user})
+        if mentions_bot(message, name)
+    }
+
+
 def _thread_assistant(message, channel, origin, root):
+    """Use a verified root, then an earlier turn, then a single explicit addressee.
+
+    Raven can create a thread even when the root was never accepted by the
+    adapter. A mention selects a recipient, never the original author's rights.
+    """
+    if root.is_direct_message:
+        peers = member_ids(root.name) - {frappe.session.user}
+        return next(iter(peers)) if len(peers) == 1 else None
     active = {"root_channel": root.name, "status": ["not in", ["Denied", "Failed", "Uncertain"]]}
     bot = frappe.db.get_value(
         EVENT, {**active, "channel_id": root.name, "source_message": origin.name}, "raven_bot",
@@ -125,12 +143,18 @@ def _thread_assistant(message, channel, origin, root):
                     "status": "Delivered"}, "raven_bot",
         )
     if not bot:
-        # An explicit mention can bind a thread that began as an ordinary conversation.
-        bot = frappe.db.get_value(
-            EVENT, {**active, "channel_id": channel.name, "creation": ["<", message.creation]},
-            "raven_bot", order_by="creation asc, name asc",
-        )
-    return bots.raven_user_for_bot(bot)
+        prior = {**active, "channel_id": channel.name}
+        if message:
+            prior["creation"] = ["<", message.creation]
+        earlier = frappe.get_all(EVENT, filters=prior, pluck="raven_bot", distinct=True, limit=2,
+                                 order_by="raven_bot")
+        if len(earlier) > 1:
+            return None
+        bot = earlier[0] if earlier else None
+    if bot:
+        return bots.raven_user_for_bot(bot)
+    mentioned = mentioned_assistants(origin)
+    return next(iter(mentioned)) if len(mentioned) == 1 else None
 
 
 def _quoted_message(message, channel, user):
@@ -157,10 +181,7 @@ def _recipient(message, channel, root, origin, quoted, reply, user):
         return next(iter(peers)) if len(peers) == 1 else None
 
     if message.message_type != VOICE_TYPE:
-        mentioned = {
-            name for name in bots.managed_users({row.user for row in message.mentions or [] if row.user})
-            if mentions_bot(message, name)
-        }
+        mentioned = mentioned_assistants(message)
         if mentioned:
             # A single Raven message has one durable event. A second assistant mention is ambiguous.
             return next(iter(mentioned)) if len(mentioned) == 1 else None

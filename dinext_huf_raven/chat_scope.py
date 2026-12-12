@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import frappe
 
 from dinext_huf_raven import bridge, dictation
-from dinext_huf_raven.raven_context import EVENT, check_channel, denied
+from dinext_huf_raven.raven_context import EVENT, _thread_assistant, _thread_root, check_channel, denied
 from dinext_huf_raven.voice_access import check_room
 
 CONVERSATION = "Agent Conversation"
@@ -34,7 +34,14 @@ def for_channel(channel_id, bot_user=None):
     channel = check_room(channel_id, user)
     if not bot_user and channel.is_direct_message:
         bot_user = next((name for name in (channel.dm_user_1, channel.dm_user_2) if name and name != user), None)
-    if not bot_user:
+    root = None
+    if channel.is_thread:
+        if channel.is_ai_thread:
+            return None
+        origin, root = _thread_root(channel, user)
+        if not bot_user:
+            bot_user = _thread_assistant(None, channel, origin, root)
+    if not bot_user and not channel.is_thread:
         bot_name = _read_latest_bot(channel.name, user)
         if bot_name:
             bot_user = frappe.db.get_value("Raven Bot", bot_name, "raven_user")
@@ -45,6 +52,8 @@ def for_channel(channel_id, bot_user=None):
         return None
     agent, bot = binding
     check_channel(channel, user, bot.raven_user)
+    if root:
+        check_channel(root, user, bot.raven_user)
     return ChatScope(channel, user, agent, bot)
 
 

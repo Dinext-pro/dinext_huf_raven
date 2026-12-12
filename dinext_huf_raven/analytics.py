@@ -115,10 +115,13 @@ def _chart(tables, expression):
 
 
 def analyze(mode, sources, expression=None, **runtime):
-    _event()
+    from dinext_huf_raven import progress
+
+    event = _event()
     if mode not in {"sql", "python", "summary", "chart"}:
         invalid()
-    tables, scope = _project(sources)
+    with progress.tool(event, "records"):
+        tables, scope = _project(sources)
     if mode == "sql":
         result = tabular.sql(tables, expression)
     elif mode == "python":

@@ -260,13 +260,14 @@ def record_sources(operation, params, result):
 
 
 def query(operation, parameters=None, **runtime):
-    from dinext_huf_raven import bridge
+    from dinext_huf_raven import bridge, progress
 
-    bridge.current_event()
+    event = bridge.current_event()
     if frappe.session.user in (None, "Guest", "Administrator"):
         deny()
     params = mapping(parameters)
-    result = _run(operation, params, replay=False)
+    with progress.tool(event, "records"):
+        result = _run(operation, params, replay=False)
     check = {"operation": operation, "parameters": params, "fingerprint": fingerprint(result)}
     sources = record_sources(operation, params, result)
     if sources:

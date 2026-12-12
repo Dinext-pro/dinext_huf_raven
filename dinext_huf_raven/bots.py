@@ -177,14 +177,17 @@ def managed_users(candidates):
     return set(frappe.get_all(MAPPING, filters={"raven_user": ["in", sorted(candidates)]}, pluck="raven_user"))
 
 
-def unavailable_users(user):
+def catalog_bindings(user):
+    """Use one snapshot of each profile both for display and for Huf authorization."""
     if not frappe.db.table_exists(MAPPING):
-        return set()
+        return
     enabled = _enabled() and _is_requester(user)
-    return {
-        row.raven_user for row in frappe.get_all(MAPPING, fields=_FIELDS)
-        if not _authorized_pair(row, user, enabled=enabled, requester_checked=True)
-    }
+    for row in frappe.get_all(MAPPING, fields=_FIELDS):
+        yield row, bool(_authorized_pair(row, user, enabled=enabled, requester_checked=True))
+
+
+def unavailable_users(user):
+    return {row.raven_user for row, allowed in catalog_bindings(user) if not allowed}
 
 
 def is_legacy_bot(bot_name):

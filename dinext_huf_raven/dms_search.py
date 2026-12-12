@@ -167,9 +167,12 @@ def search(query, document=None, folder=None, target_doctype=None, target_name=N
             or any(v is not None and (not isinstance(v, str) or len(v) > 140) for v in params)
             or set(runtime) - {"conversation_id", "agent_name", "agent_run_id", "call_id"}):
         denied()
+    from dinext_huf_raven import progress
+
     prior = _prior(event)
     try:
-        check, evidence = isolated(_lookup, event, route, query.strip(), *params, prior)
+        with progress.tool(event, "documents"):
+            check, evidence = isolated(_lookup, event, route, query.strip(), *params, prior)
     except scope.Clarify:
         check, evidence = {"status": "clarify"}, []
     except (frappe.DoesNotExistError, frappe.PermissionError):

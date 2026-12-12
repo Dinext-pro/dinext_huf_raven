@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 import frappe
 from frappe import _
 
-from dinext_huf_raven import bridge
+from dinext_huf_raven import bridge, progress
 from dinext_huf_raven.raven_context import EVENT, authorize_event, check_channel
 
 
@@ -90,6 +90,7 @@ def deliver_event(event_name):
             files = bridge.check_disclosure(event) if event.status == "Ready" else []
             lock_destination(event, route)
             reply, notice = publish(event, route, files)
+            progress.changed(event)
             frappe.db.set_value(EVENT, event.name, {
                 "reply_message": reply, "status_message": notice, "delivery_mode": event.delivery_mode,
                 "status": "Delivered" if event.status == "Ready" else event.status,
@@ -99,4 +100,5 @@ def deliver_event(event_name):
         frappe.db.rollback()
         current = frappe.get_doc(EVENT, event.name, for_update=True)
         if current.status in statuses and not current.reply_message:
+            progress.changed(current)
             frappe.db.set_value(EVENT, current.name, {"status": "Denied", "response": None})

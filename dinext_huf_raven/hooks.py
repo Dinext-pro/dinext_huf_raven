@@ -27,6 +27,8 @@ scheduler_events = {
 override_whitelisted_methods = {
     "raven.api.raven_users.get_list": "dinext_huf_raven.catalog.get_raven_users",
     "raven.api.raven_channel.create_direct_message_channel": "dinext_huf_raven.catalog.create_direct_message_channel",
+    "raven.api.threads.get_all_threads": "dinext_huf_raven.threads.get_all_threads",
+    "raven.api.threads.get_unread_threads": "dinext_huf_raven.threads.get_unread_threads",
 }
 permission_query_conditions = {"Raven User": "dinext_huf_raven.catalog.raven_user_condition"}
 has_permission = {"Raven User": "dinext_huf_raven.catalog.raven_user_permission"}
