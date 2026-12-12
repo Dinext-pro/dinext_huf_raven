@@ -292,7 +292,10 @@ class TestAcceptanceRuntime(TestCase):
         worker = Mock(pid=41)
         worker.queue_names.return_value = ["site:long", "site:default"]
         queues = {name: Mock(count=0, started_job_registry=Mock(count=0)) for name in worker.queue_names()}
-        with (patch("rq.Worker.all", return_value=[worker]) as workers,
+        for name, queue in queues.items():
+            queue.name = name
+        stale = Mock(pid=None)
+        with (patch("rq.Worker.all", return_value=[worker, stale]) as workers,
               patch("rq.queue.Queue", side_effect=lambda name, **_: queues[name]),
               patch("dinext_huf_raven.tests.corporate_voice._service",
                     side_effect=lambda _, action, *args: "active" if action == "is-active" else "41")):
@@ -305,6 +308,9 @@ class TestAcceptanceRuntime(TestCase):
             queues["site:default"].started_job_registry.count = 1
             with self.assertRaises(RuntimeError):
                 qa._idle_worker("site.service", queue)
-            workers.return_value = [worker, Mock()]
+            queues["site:default"].started_job_registry.count = 0
+            second = Mock(pid=43)
+            second.queue_names.return_value = ["site:long"]
+            workers.return_value = [worker, second]
             with self.assertRaises(RuntimeError):
                 qa._idle_worker("site.service", queue)

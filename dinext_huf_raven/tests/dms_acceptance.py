@@ -328,7 +328,8 @@ def _idle_worker(unit, queue):
     from rq.queue import Queue
     from dinext_huf_raven.tests.corporate_voice import _service
 
-    workers = Worker.all(queue=queue)
+    workers = [worker for worker in Worker.all(queue=queue)
+               if worker.pid and queue.name in worker.queue_names()]
     if len(workers) != 1 or _service(unit, "is-active") != "active":
         raise RuntimeError("The test needs a single active consumer of the site's long queue.")
     worker = workers[0]
