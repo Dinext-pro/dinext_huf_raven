@@ -67,7 +67,8 @@ run("Assistant settings in Desk", () => {
             expect(grid.docfields.filter((f) => f.in_list_view).map((f) => f.fieldname))
                 .to.deep.equal(["agent", "company", "category", "folder"]);
             frm.add_child(scopes, {agent, company});
-            frm.add_child(scopes, {agent, category, category_type: frm.doc.__onload.dms_category});
+            // Clear the default company so this rule only filters by category.
+            frm.add_child(scopes, {agent, company: "", category, category_type: frm.doc.__onload.dms_category});
             frm.refresh_field(scopes);
             frm.dirty();
             return frm.save();
@@ -77,8 +78,8 @@ run("Assistant settings in Desk", () => {
             .should((rows) => {
                 const matching = rows.filter((row) => row.agent === agent);
                 expect(matching).to.have.length(2);
-                expect(matching.map((row) => row.company).filter(Boolean)).to.deep.equal([company]);
-                expect(matching.map((row) => row.category).filter(Boolean)).to.deep.equal([category]);
+                expect(matching.map((row) => [row.company || "", row.category || ""]))
+                    .to.deep.equal([[company, ""], ["", category]]);
             });
     });
 });
