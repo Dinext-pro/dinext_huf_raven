@@ -1,0 +1,71 @@
+name: Dinext acceptance
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: adapter-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  acceptance:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Compatibility acceptance
+            suite: compatibility
+          - name: Cypress acceptance
+            suite: cypress
+    services:
+      mariadb:
+        image: mariadb:10.6
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_ROOT_HOST: "%"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pci"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      ADAPTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      DINEXT_RAVEN_CORPORATE: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.ADAPTER_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install bench and test tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/adapter-acceptance-results"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mariadb-client libmariadb-dev libmariadb-dev-compat libxml2-dev libxslt1-dev libffi-dev libjpeg-dev zlib1g-dev redis-tools
+          python -m pip install frappe-bench==5.31.0
+          npm install --global yarn@1.22.22
+      - name: Install headless browser libraries
+        if: matrix.suite == 'cypress'
+        run: sudo apt-get install -y -qq xvfb xauth libgtk-3-0t64 libgbm1 libnss3 libasound2t64 libxss1 libxtst6 libatk-bridge2.0-0t64 libnotify4
+      - name: Run acceptance against the checked-out adapter commit
+        env:
+          ACCEPTANCE_SUITE: ${{ matrix.suite }}
+        run: bash .github/ci/adapter-acceptance.sh "$ACCEPTANCE_SUITE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: adapter-${{ matrix.suite }}-acceptance
+          path: ${{ runner.temp }}/adapter-acceptance-results/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,60 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-11 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["agent", "raven_bot", "raven_user", "legacy"],
+ "fields": [
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Agent",
+   "options": "Agent",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "raven_bot",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Raven Bot",
+   "options": "Raven Bot",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "raven_user",
+   "fieldtype": "Link",
+   "label": "Raven User",
+   "options": "Raven User",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "legacy",
+   "fieldtype": "Check",
+   "label": "Legacy Raven Assistant",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-11 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Dinext Huf Raven",
+ "name": "Dinext AI Bot",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}
